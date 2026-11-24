@@ -323,28 +323,36 @@ Script: `analysis/power_law_normalization.py`. Figures: `figures/fig_power_law_n
 
 ### Equations
 
-**Lemma.** With the all-ones normalization pool and $M$ identically driven receptive fields,
-Eq. y_steady gives, for any adapted drive $\boldsymbol z' \ge 0$,
+**Lemma.** Eq. y_steady with the all-ones normalization pool, $\boldsymbol z' \ge 0$:
 
 $$
-R \equiv \|\boldsymbol y_\text{cRF}\| = \frac{A}{\sqrt{\sigma^2 + M A^2}}, \qquad A = \|\boldsymbol z'_\text{cRF}\|.
+\|\boldsymbol y_\text{cRF}\| = \frac{A}{\sqrt{\sigma^2 + B + MA^2}}, \qquad A = \|\boldsymbol z'_\text{cRF}\|,
 $$
 
-**Normative rule.** $A(s) = C\,p(s)^\beta$, with $C = A_0\,p_\text{min}^{|\beta|}$ so that the
-rarest probe is unadapted. Then
+where:
+- $M$ is the number of sets with adapted drive of magnitude $A$.
+- $B$ is the sum of $\|\boldsymbol z'\|^2$ over the other sets.
+
+The three cases:
+- $M = 1$, $B = 0$: small stimulus.
+- $M = 6$, $B = 0$: large stimulus, all sets adapted.
+- $M = 1$, $B = 5A_0^2$: adapt small, probe large, as in `analysis/power_law.py`.
+
+**Normative rule.** $A = C p^\beta$, with $C = A_0 p_\text{min}^{|\beta|}$. Then
 
 $$
 \log_{10}\frac{R_X}{R_Y} = \beta x - \tfrac12\log_{10}\frac{1 + (p_c/p_X)^{2|\beta|}}{1 + (p_c/p_Y)^{2|\beta|}},
 \qquad \beta_\text{eff} = \frac{\beta}{1 + (p_c/p)^{2|\beta|}},
-\qquad p_c = \Big(\frac{C\sqrt M}{\sigma}\Big)^{1/|\beta|}.
+\qquad p_c = \Big(\frac{C\sqrt M}{\sqrt{\sigma^2+B}}\Big)^{1/|\beta|}.
 $$
 
 **Circuit bound.** For $g \ge 0$, $\|(\boldsymbol I + \boldsymbol W_{yv}\boldsymbol D(\boldsymbol g)\boldsymbol W_{yv}^\top)^{-1}\boldsymbol z\| \le \|\boldsymbol z\|$,
-hence $R \le R_0 < 1/\sqrt M$.
+hence $R \le R_0$.
 
-**Variance targets that hold the normative state.**
+**Variance targets.**
 - Labeled lines: $\theta_i = p_i(1-p_i)R_i^2$.
-- Broad tuning: $\theta_i = \mathrm{Var}_p[\boldsymbol w_i^\top R(s)\,\boldsymbol z(s)/\|\boldsymbol z(s)\|]$.
+- Broad tuning, self-consistent: $\theta_i = \mathrm{Var}_p[\boldsymbol w_i^\top\lfloor \boldsymbol y(s;\boldsymbol g^*)\rfloor]$
+  at the best valid circuit state $\boldsymbol g^*$.
 
 ### Parameters
 
@@ -353,42 +361,56 @@ hence $R \le R_0 < 1/\sqrt M$.
 | $\sigma$ | 0.15 | semi-saturation constant |
 | $A_0$ | 0.327 | unadapted drive magnitude at contrast 0.8 |
 | $\beta$ | −0.15, −0.31, −0.4 (fits also −0.5) | normative exponent |
-| $M$ | 1, 6 | receptive fields covered (small, large stimulus) |
-| contrast | 0.1–1.0 | for the breakdown scale |
+| cases | $M=1$; $M=6$; $M=1$ with $B=5A_0^2$ | normalization pool composition |
+| contrast | 0.1–1.0 | breakdown scale |
 | frame | `N13_mercedes_K182` | $K = 182$ |
 | environments, probes, fit | as `analysis/power_law.py` | von Mises A/B/C; 13 probes; no-intercept pooled fit |
 
 ### Numerical method
 
 - **Part A:** closed forms, checked against the model's offline fixed point.
-- **Part B fits:**
-  - $\ln A$ least squares on 104 orientations.
-  - Circuit gains: L-BFGS-B with bounds $g \ge 0$ and an analytic gradient.
-  - Symmetric $T$: unconstrained L-BFGS.
-  - Suppression-only $T = (\boldsymbol I + \boldsymbol L\boldsymbol L^\top)^{-1}$: 3 random starts, seed 20261126.
-  - $\boldsymbol z' \ge 0$ is not imposed, so the fit errors are lower bounds.
-- BLAS is limited to 2 threads.
+- **Part B fits:** least squares in $\ln A$ on 104 orientations.
+  - Circuit gains: L-BFGS-B with $g \ge 0$ and $z' \ge 0$ enforced by a penalty, continued over
+    $\lambda = 10, 10^3, 10^5, 10^7$; best of 4 starts. Min $z' \ge -7\times10^{-6}$.
+  - Reference classes, symmetric $T$ and $T = (\boldsymbol I + \boldsymbol L\boldsymbol L^\top)^{-1}$:
+    $z'$ unconstrained; 3 starts; seed 20261126.
+- BLAS is limited to 2 threads. Runtime about 4.5 min.
 
 ### Verification
 
 | Check | Result |
 |---|---|
-| Lemma vs the offline fixed point | $3\times10^{-16}$ |
+| Lemma vs the offline fixed point (all three cases) | $4\times10^{-16}$ |
 | Closed-form ratio | $2\times10^{-16}$ |
 | Local exponent | $7\times10^{-6}$ (finite-difference error) |
 | Circuit bound (200 random $g \ge 0$) | max $\|Tz\|/\|z\|$ = 0.98 |
 | Labeled-line targets | $2\times10^{-16}$ |
-| Target formula | $5\times10^{-13}$ |
+
+**Independent review** (`model-verifier`):
+- Re-derived every formula and proved the bound.
+- Reproduced the saved outputs.
+- Checked the gradients ($2\times10^{-9}$).
+- Its interpretation findings (protocol case, validity of the circuit fits, definition of the
+  targets) were incorporated.
+
+**Not done:** no dynamics were simulated, so convergence of the circuit to the fitted states is
+untested.
 
 ### Results (for the Results text)
 
-- An exact normative power law with $\beta = -0.31$ becomes, after normalization:
-  - small stimuli: $\beta = -0.21$ ($R^2 = 0.99$) within one decade and $-0.17$ ($R^2 = 0.96$) over the full range
-  - large stimuli: $-0.09$ ($R^2 = 0.97$) and $-0.06$ ($R^2 = 0.90$)
-- The bent range at the rare end, $\log_{10}(\sqrt M A_0/\sigma)/|\beta|$ decades, grows with
-  contrast and stimulus size.
-- In the circuit, the normative state is reachable exactly only for labeled lines, and only with
-  environment-dependent targets.
-- With broad tuning, suppression-only adaptation cannot produce the normative profile in the
-  narrow environment (rms error 0.11 in $\ln A$).
-- The experimentally reported exponent range is $[-0.4, -0.15]$ [CITATION NEEDED].
+- **Exact normative power law, $\beta = -0.31$, after normalization:**
+
+  | case | $\lvert x\rvert\le1$ | full range |
+  |---|---|---|
+  | small stimuli | $\beta = -0.21$ ($R^2 = 0.99$) | $-0.17$ ($R^2 = 0.96$) |
+  | large, all-adapted stimuli | $-0.09$ ($0.97$) | $-0.06$ ($0.90$) |
+  | adapt small / probe large (the Fig. 4 protocol) | $-0.304$ ($1.000$) | $-0.297$ ($1.000$) |
+
+  In the Fig. 4 protocol the unadapted surround dominates the pool, so the power law is unchanged.
+- **Bent range** at the rare end: $\log_{10}(\sqrt M A_0/\sqrt{\sigma^2+B})/|\beta|$ decades.
+- **Circuit implementation:**
+  - With broad tuning, suppression-only adaptation cannot reproduce the normative profile in the
+    narrow environment. The best valid circuit state has rms error 0.146 in $\ln A$.
+  - The self-consistent targets differ from the current uniform targets (ratios 0.00–0.38 for the
+    active gains in environment A).
+- **Prior work:** the experimentally reported exponent range is $[-0.4, -0.15]$ [CITATION NEEDED].

@@ -10,307 +10,360 @@ Companion analysis of the first-order (rate-equalization) rule: `docs/power_law_
    analytically once normalization is included?
 2. If a normative rule imposes the power law exactly and the responses are then normalized, what
    does the power law look like before and after?
-3. Can the gain-modulated circuit implement such a rule, and if so, what marginal-variance targets
+3. Can the gain-modulated circuit implement such a rule, and what marginal-variance targets
    $\boldsymbol{\theta_t}$ would it need?
 
 ## Answers in brief
 
-1. **Yes, exactly.** With the model's all-ones normalization pool, the population magnitude after
-   normalization is a fixed saturating function of the magnitude before it, whatever adaptation did:
-   $R = A/\sqrt{\sigma^2 + M A^2}$. A power law $A = C p^\beta$ therefore becomes a closed-form curve:
-   - Its local exponent is $\beta/[1 + (p_c/p)^{2|\beta|}]$. This equals $\beta$ for common stimuli
-     and falls to 0 for rare ones.
-   - The crossover is at $p_c = (C\sqrt{M}/\sigma)^{1/|\beta|}$.
-   - Because the correction depends on $p_X$ and $p_Y$ separately, not only on their ratio, it both
-     bends the curve and scatters the pairs. $R^2$ therefore falls as the fit range widens.
-2. **Before vs after (manuscript environments, $\beta = -0.31$, rarest probe unadapted).** Before
-   normalization the power law is exact ($R^2 = 1$). After normalization:
+**1. Yes, exactly, and the breakdown depends on what fills the normalization pool.**
 
-   | | $\beta$ ($\lvert x\rvert\le 1$) | $R^2$ ($\lvert x\rvert\le 1$) | $\beta$ (full range) | $R^2$ (full range) |
-   |---|---|---|---|---|
-   | small stimulus ($M = 1$) | −0.21 | 0.994 | −0.17 | 0.964 |
-   | large stimulus ($M = 6$) | −0.09 | 0.968 | −0.06 | 0.897 |
+With the model's all-ones pool, the magnitude of the cRF population response after normalization is
+a fixed function of the adapted drive magnitude $A = \|z'_\text{cRF}\|$, whatever the adaptation:
 
-   The bent region spans $\log_{10}(\sqrt{M}A_0/\sigma)/|\beta|$ decades at the rare end. It therefore
-   grows with contrast and stimulus size, and vanishes at low contrast, where $\sqrt{M}A_0 < \sigma$.
-3. **Only partly.**
-   - For non-overlapping tuning (labeled lines) the circuit can hold the normative state exactly.
-     The required variance targets are $\theta_i = p_i(1-p_i)R_i^2$, which depend on the environment:
-     - $\propto p_i^{1+2\beta}$ for common stimuli
-     - $\to p_i/M$ for rare ones
+$$
+R = \frac{A}{\sqrt{\sigma^2 + B + MA^2}}.
+$$
 
-     Targets are flat (truly homeostatic) only for $\beta = -1/2$ without saturation.
-   - With the model's broad tuning, no suppression-only linear transform ($0 \prec T \preceq I$,
-     which is what $g \ge 0$ implies) can produce the normative stimulus-by-stimulus suppression in a
-     narrow environment. For environment A the best achievable error is 11–12% (rms in $\ln A$). An
-     unconstrained linear map reaches 0.9%, but only with eigenvalues of ±15. The circuit's frame
-     adds little beyond the suppression-only limit.
-   - The implied targets differ from your current uniform targets by environment-dependent factors
-     of about 0.002 to 2.5.
+- $M$ counts the receptive fields carrying an identically adapted drive.
+- $B$ is everything else in the pool. For example, an unadapted surround driven by a large probe
+  contributes $B = 5A_0^2$.
+
+A power law $A = Cp^\beta$ therefore becomes a closed-form curve. Its local exponent is
+$\beta/[1 + (p_c/p)^{2|\beta|}]$, with $p_c = (C\sqrt M/\sigma_\text{eff})^{1/|\beta|}$ and
+$\sigma_\text{eff}^2 = \sigma^2 + B$. The power law survives for common stimuli and flattens for rare
+ones.
+
+**Important for Fig. 4.** In the manuscript's protocol (`power_law.py`: adapt with small
+stimuli, probe with large ones), the unadapted surround dominates the pool:
+$B = 5A_0^2 \approx 24\sigma^2$. This makes normalization nearly a constant divisor for the cRF, and
+an exact power law passes through almost unchanged.
+
+**2. Before vs after.** Manuscript environments, $\beta = -0.31$, rarest probe unadapted. Before
+normalization the power law is exact ($R^2 = 1$). After:
+
+| case | $\beta$ ($\lvert x\rvert\le1$) | $R^2$ ($\lvert x\rvert\le1$) | $\beta$ (full) | $R^2$ (full) |
+|---|---|---|---|---|
+| small stimulus, adapted and probed in the cRF ($M=1$) | −0.21 | 0.994 | −0.17 | 0.964 |
+| large stimulus, all sets adapted ($M=6$) | −0.09 | 0.968 | −0.06 | 0.897 |
+| **manuscript protocol: adapt small, probe large** | −0.304 | 1.000 | −0.297 | 1.000 |
+
+When adapted responses dominate the pool, the bent region spans
+$\log_{10}(\sqrt M A_0/\sigma_\text{eff})/|\beta|$ decades at the rare end. It grows with contrast and
+with the size of the *adapted* region.
+
+**3. Only partly.**
+- **Labeled lines.** The circuit can hold the normative state exactly. The required variance
+  targets are $\theta_i = p_i(1-p_i)R_i^2$. They depend on the environment:
+  - $\propto p_i^{1+2\beta}$ for common stimuli
+  - $\to p_i/M$ for rare ones
+
+  A fixed, homeostatic target instead implements $\beta = -1/2$ (variance) or $-1$ (mean) *after*
+  normalization.
+- **The model's broad tuning.** Adaptation can only suppress ($g \ge 0 \Rightarrow T \preceq I$). It
+  then cannot sharpen the suppression profile beyond the tuning width:
+  - In the narrow environment A, the best valid circuit state misses the normative magnitudes by
+    0.146 (rms, $\ln A$).
+  - The best suppression-only map, ignoring $z' \ge 0$, misses by 0.111.
+  - An unconstrained linear map reaches 0.009, but only by amplifying near-null drive directions
+    about 16-fold.
+- **Targets.** The targets that make the best reachable state an equilibrium differ strongly from
+  both your current uniform targets and the "idealized" normative ones.
 
 ## Part A — normative power law, then normalization
 
-### Lemma (exact for the model)
+### Lemma
 
-**Statement.** Let $z'(s)$ be the adapted drive to the cRF for probe $s$, by any mechanism. Let
-$M$ identically driven RFs share the all-ones normalization pool, and let the other RFs receive no
-drive. Then Eq. y_steady gives $y = z'/\sqrt{\sigma^2 + M\|z'\|^2}$, so
+**Statement.** Assume Eq. y_steady with $W_{yy} = I$, $\beta_\text{input} = 1/2$, and $N$ all ones
+over all sets. Let $z'$ be the adapted drive, with $z' \ge 0$ so that nothing is rectified. Then
 
 $$
-R(s) \equiv \|y_\text{cRF}(s)\| = \frac{A(s)}{\sqrt{\sigma^2 + M A(s)^2}}, \qquad A(s) = \|z'(s)\|.
+\|y_\text{cRF}\| = \frac{A}{\sqrt{\sigma^2 + B + MA^2}},
 $$
+
+where:
+- $A = \|z'_\text{cRF}\|$
+- $M$ sets (cRF included) have drive of magnitude $A$. They need equal magnitude, not identical drive.
+- $B$ is the sum of $\|z'_k\|^2$ over all other sets.
 
 **Interpretation.** Normalization acts on the population magnitude as a Naka–Rushton function with
-exponent 2 and ceiling $1/\sqrt{M}$, independently of the response's shape across neurons.
+exponent 2 and ceiling $1/\sqrt M$, independently of the response's shape across neurons.
 
-**Assumptions.**
-- $z' \ge 0$, so no component is rectified.
-- The quantity measured is $\|y\|$.
+**Checks.**
+- Matches the model's offline fixed point to $4\times10^{-16}$ for $M = 1$, $M = 6$ and the
+  manuscript protocol.
+- That offline fixed point equals a direct integration of the fast subsystem for $z' \ge 0$ (first
+  review: $7\times10^{-16}$).
+- **If $z'$ has negative components, the lemma fails.** The true rectified response can differ
+  substantially (40–54% for the unconstrained circuit fits below).
 
-If the magnitude is measured as $\|\lfloor y\rfloor^2\|$, as in `power_law.py`, then for a
-rule that scales each stimulus's drive, $\|y^2\| = R^2\,\|z^2\|/\|z\|^2$. Both the exponent and the
-correction below simply double.
-
-**Check.** The lemma matches the model's own offline fixed point (`get_response_offline`) to
-$3\times10^{-16}$.
+**Measuring $\|\lfloor y\rfloor^2\|$.** That is what `power_law.py` measures. For a rule that scales
+each stimulus's drive, $\|y^2\| = R^2\|z^2\|/\|z\|^2$, so the exponent and the correction both double.
+**A fitted $\beta = -0.31$ on $\|\lfloor y\rfloor^2\|$ corresponds to $\beta = -0.155$ on
+$\|y\|$.** Compare like with like.
 
 ### Normative rule and its normalized form
 
-**The rule.** A normative rule fixes the pre-normalization magnitude to a power law,
-$A(s) = C\,p(s)^\beta$ with $\beta < 0$, by scaling each stimulus's drive. Adaptation only
-suppresses, so $A \le A_0 = \|z\|$. We fix $C$ so that the rarest probe is exactly unadapted:
-$C = A_0\,p_\text{min}^{|\beta|}$. Model values: $A_0 = 0.327$ at contrast 0.8 and $\sigma = 0.15$.
+**The rule.** The pre-normalization magnitude is set to $A(s) = C\,p(s)^\beta$, with $\beta < 0$, by
+scaling each stimulus's drive. Adaptation only suppresses, so $A \le A_0 = \|z\|$. We take $C$ so that
+the rarest probe is exactly unadapted: $C = A_0 p_\text{min}^{|\beta|}$. Model values:
+$A_0 = 0.327$ at contrast 0.8, $\sigma = 0.15$.
 
-**Exact consequences.** Define $x = \log_{10} p_X/p_Y$ and $p_c = (C\sqrt{M}/\sigma)^{1/|\beta|}$. Then
+**Exact consequences.** With $x = \log_{10} p_X/p_Y$:
 
 $$
 \log_{10}\frac{R_X}{R_Y} = \beta x - \frac12\log_{10}\frac{1 + (p_c/p_X)^{2|\beta|}}{1 + (p_c/p_Y)^{2|\beta|}},
 \qquad
-\beta_\text{eff}(p) = \frac{d\log R}{d\log p} = \beta\,(1 - MR^2) = \frac{\beta}{1 + (p_c/p)^{2|\beta|}}.
+\beta_\text{eff}(p) = \frac{\beta}{1 + (p_c/p)^{2|\beta|}},
+\qquad p_c = \Big(\frac{C\sqrt M}{\sigma_\text{eff}}\Big)^{1/|\beta|}.
 $$
+
+This assumes $B$ is the same for every probe. That holds here, since $A_0$ is constant over
+orientation.
 
 What the formulas show:
 
-1. **Local exponent.** $\beta_\text{eff}$ is a universal sigmoid in $\log(p/p_c)$ (Fig. A b):
-   - $\beta$ for $p \gg p_c$
-   - $\beta/2$ at $p_c$
-   - $\to 0$ for $p \ll p_c$
-
-   Normalization flattens the power law for rare stimuli, which have weak adaptation and large
-   responses, and leaves it intact for common ones.
-2. **The ratio is not a function of $x$ alone.** The correction term depends on $p_X$ and $p_Y$
-   individually. Pairs at the same $x$ but different absolute probabilities fall at different
-   heights. This produces both curvature and scatter, which no single power law can fit.
-3. **Bounded log ratio.** $R < 1/\sqrt{M}$ for every stimulus, so
-   $\log_{10}(R_X/R_Y) < -\tfrac12\log_{10}(M R_Y^2)$, while $x$ is unbounded.
-4. **Size of the bent region.** With the suppression-only scale,
-   $\log_{10}(p_c/p_\text{min}) = \log_{10}(\sqrt{M}A_0/\sigma)/|\beta|$. The bent region therefore:
-   - grows with stimulus size ($M$): about $0.39/|\beta|$ more decades for $M = 6$
-   - grows with contrast ($A_0 \propto c$): $1/|\beta|$ more decades per decade of contrast
-   - is absent when the unadapted response is below semi-saturation ($\sqrt{M}A_0 < \sigma$)
-
-   These are testable predictions (Fig. A f). For $\beta = -0.31$ the bent span, in decades above
-   the rarest probe (the probes span 2.25 decades), is:
+1. **Local exponent.** $\beta_\text{eff}/\beta$ is a universal sigmoid in $\log(p/p_c)$ (Fig. A b):
+   - 1 for $p \gg p_c$
+   - 1/2 at $p_c$
+   - 0 for $p \ll p_c$
+2. **The ratio is not a function of $x$ alone.** The correction depends on $p_X$ and $p_Y$
+   separately, so pairs at the same $x$ fall at different heights. This produces both curvature and
+   scatter, and $R^2$ falls as the fit range widens (Fig. A e).
+3. **Bounded log ratio.** $R < 1/\sqrt M$, so $\log_{10}(R_X/R_Y) < -\frac12\log_{10}(MR_Y^2)$, while $x$
+   is unbounded.
+4. **Size of the bent region.** It is $\log_{10}(p_c/p_\text{min}) = \log_{10}(\sqrt M A_0/\sigma_\text{eff})/|\beta|$
+   decades. Holding $p_\text{min}$ fixed, so that the rarest probe is unadapted at every contrast
+   (a convention), gives at $\beta = -0.31$:
 
    | contrast | 0.1 | 0.2 | 0.4 | 0.8 | 1.0 |
    |---|---|---|---|---|---|
-   | small stimulus ($M = 1$) | none (−1.82) | none (−0.85) | 0.12 | 1.09 | 1.40 |
-   | large stimulus ($M = 6$) | none (−0.57) | 0.40 | 1.37 | 2.35 | 2.66 |
+   | $M = 1$ | −1.82 | −0.85 | +0.12 | +1.09 | +1.40 |
+   | $M = 6$ | −0.57 | +0.40 | +1.37 | +2.35 | +2.66 |
+   | adapt small / probe large | −2.04 | −1.49 | −1.24 | −1.16 | −1.15 |
 
-**Fits to the manuscript's environments.** These are pooled, no-intercept fits over the pairs
-A/B, A/C and B/C with probes at the 13 neuron preferences, as in `power_law.py`. Before normalization
-every fit is exact ($R^2 = 1$).
+   Negative values mean no bending within the probe range, which spans 2.25 decades.
+   - When the adapted responses fill the pool, the bent region grows by $1/|\beta|$ decades per
+     decade of contrast and by $0.39/|\beta|$ decades from $M = 1$ to $M = 6$.
+   - When an unadapted surround fills the pool, the bent region never appears. Then
+     $\sqrt M A_0/\sigma_\text{eff} < 1/\sqrt5$ at any contrast.
 
-| $\beta$ | $M$ | $p_c$ | after: $\beta$, $R^2$ ($\lvert x\rvert\le1$) | after: $\beta$, $R^2$ (all, $\lvert x\rvert\le 2$) |
+**Fits to the manuscript's environments.** Pooled pairs A/B, A/C and B/C; 13 probes; no-intercept
+fits as in `power_law.py`. Before normalization every fit is exact.
+
+| $\beta$ | case | $\log_{10}(p_c/p_\text{min})$ | after: $\beta$, $R^2$ ($\lvert x\rvert\le1$) | after: $\beta$, $R^2$ (all 39 points) |
 |---|---|---|---|---|
-| −0.15 | 1 | 0.95 | −0.060, 0.995 | −0.050, 0.979 |
-| −0.15 | 6 | 372 | −0.015, 0.988 | −0.012, 0.961 |
-| −0.31 | 1 | 0.065 | −0.213, 0.994 | −0.170, 0.964 |
-| −0.31 | 6 | 1.17 | −0.087, 0.968 | −0.060, 0.897 |
-| −0.40 | 1 | 0.037 | −0.323, 0.996 | −0.260, 0.967 |
-| −0.40 | 6 | 0.35 | −0.173, 0.968 | −0.117, 0.884 |
+| −0.15 | $M=1$ | +2.25 | −0.060, 0.995 | −0.050, 0.979 |
+| −0.15 | $M=6$ | +4.85 | −0.015, 0.988 | −0.012, 0.961 |
+| −0.15 | adapt small / probe large | −2.39 | −0.141, 1.000 | −0.138, 1.000 |
+| −0.31 | $M=1$ | +1.09 | −0.213, 0.994 | −0.170, 0.964 |
+| −0.31 | $M=6$ | +2.35 | −0.087, 0.968 | −0.060, 0.897 |
+| −0.31 | adapt small / probe large | −1.16 | −0.304, 1.000 | −0.297, 1.000 |
+| −0.40 | $M=1$ | +0.84 | −0.323, 0.996 | −0.260, 0.967 |
+| −0.40 | $M=6$ | +1.82 | −0.173, 0.968 | −0.117, 0.884 |
+| −0.40 | adapt small / probe large | −0.90 | −0.396, 1.000 | −0.388, 1.000 |
 
-Two effects of normalization are visible here. It reduces the apparent exponent even within
-$|x| \le 1$, and it lowers $R^2$ further as the range widens. Both effects are much stronger for
-large stimuli. The decrease of $R^2$ with range is step-like (Fig. A e) because only 39 points exist.
+### Consequence for the manuscript's breakdown claim
+
+In the Fig. 4 protocol, the large probe drives five unadapted surround sets. Their contribution to
+the pool ($5A_0^2 = 0.53$) dwarfs both $\sigma^2$ (0.0225) and any cRF contribution ($A^2 \le 0.107$).
+**Normalization of the cRF then cannot bend a power law imposed on the cRF drive.** The
+"normalization bounds responses" mechanism, in this exact form, therefore does not explain the
+R² drop from 0.91 to 0.77 that the manuscript reports for that protocol.
+
+Mechanisms that remain candidates:
+- **Tuning smoothing**, which limits $R^2$ to about 0.94 under first-order equalization
+  (`docs/power_law_equalization.md`).
+- **The gain clamp** (pinned gains; see below).
+- **Response saturation of the surround-normalized cRF in the covariance rule.** This was not
+  analysed here.
+
+The decisive test is cheap to set up but requires a simulation:
+1. Re-run `power_law.py` with a normalization-off control.
+2. Count pinned gains.
+3. Adapt and probe with the same stimulus size.
+
+None of these has been run.
 
 ### The same bound holds exactly in the circuit
 
-With $g \ge 0$, $W D(g) W^\top \succeq 0$, so $T = (I + W D(g) W^\top)^{-1}$ has all eigenvalues in
-$(0, 1]$. Hence $\|T z\| \le \|z\|$ and $A(s) \le A_0(s)$. Because $A \mapsto A/\sqrt{\sigma^2 + MA^2}$
-is increasing, $R(s) \le R_0(s) = A_0/\sqrt{\sigma^2 + MA_0^2} < 1/\sqrt{M}$. With 200 random
-nonnegative gain vectors on the K = 182 frame, the largest ratio found was
-$\max\|Tz\|/\|z\| = 0.98$.
+**Bound on the drive.** For $g \ge 0$, $T = (I + W D(g) W^\top)^{-1}$ has eigenvalues in $(0,1]$, so
+$\|Tz\| \le \|z\|$. With 200 random nonnegative gain vectors on the $K = 182$ frame the largest ratio
+was $\max\|Tz\|/\|z\| = 0.98$.
 
-So for any gains the circuit can reach:
+**Bound on the response.** $R(A)$ is increasing, so $R(s) \le R_0(s) < 1/\sqrt M$, and
 
 $$
 \log_{10}\frac{R_X(s)}{R_Y(s)} \le \log_{10}\frac{R_0(s)}{R_Y(s)}.
 $$
 
-**A power law with exponent $\beta$ can therefore extend at most
-$\log_{10}(R_0/R_Y)/|\beta|$ decades of probability ratio** before it must fail. This statement does
-not depend on the adaptation rule. It needs only suppressive adaptation ($g \ge 0$) and the
-normalization-bounded unadapted response.
+**A power law with exponent $\beta$ can span at most $\log_{10}(R_0/R_Y)/|\beta|$ decades of
+probability ratio.** This holds for any adaptation rule with $g \ge 0$, but is proven only for
+states with $z' \ge 0$.
 
-### Where the circuit differs from "adapt, then normalize"
+**How normalization enters.** Normalization sets the level of the ceiling $R_0$. Whether the ceiling
+is approached gradually (feedforward picture) or hit abruptly (gain pinning, below) depends on the
+adaptation rule.
 
-In the circuit the gains respond to statistics of the *normalized* responses
-($c = W_{yv}^\top\lfloor y\rfloor$), not of the drive. Adaptation therefore partly compensates for
-saturation instead of being blind to it.
+### "Adapt, then normalize" vs the circuit
 
-**Labeled-line case** (each stimulus drives one neuron, variance homeostasis with a fixed target
-$\theta$). The gain settles where $p(1-p)R^2 = \theta$, giving
+In the circuit, gains respond to the *normalized* responses ($c = W_{yv}^\top\lfloor y\rfloor$), so
+adaptation partly compensates for saturation.
+
+**Labeled-line example.** With labeled lines and a fixed variance target, the gain settles at
+$p(1-p)R^2 = \theta$, so
 
 $$
 R = \min\!\big(\sqrt{\theta/(p(1-p))},\ R_0\big).
 $$
 
-This is an exact $\beta = -\tfrac12$ power law *after* normalization, up to the point where the gain
-pins at $g = 0$, after which it is flat. The same argument for mean homeostasis gives $\beta = -1$
-(`docs/power_law_equalization.md`).
+This is an exact $\beta = -1/2$ power law after normalization, with a kink where the gain pins at 0.
+Mean homeostasis gives $\beta = -1$ in the same way.
 
-**The two kinds of breakdown therefore differ in shape:**
-- a smooth roll-off at $p_c$ (adaptation upstream of, and blind to, normalization)
-- a kink where the gain pins (adaptation that monitors normalized responses)
-
-In both cases the ceiling is the normalization-bounded unadapted response. Which form the
-manuscript's simulation shows could be checked by counting pinned gains in the `power_law.py` run,
-and by a control with the stimulus-dependent part of normalization removed. Neither has been run.
+**The two pictures predict different shapes of breakdown:**
+- a smooth roll-off at $p_c$, when adaptation is blind to normalization
+- a kink at pinning, when adaptation monitors normalized responses
 
 ## Part B — can the circuit implement the normative rule?
 
 ### Labeled lines (exact)
 
-Take a diagonal $T = \mathrm{diag}(h)$ with $h_i = C p_i^\beta/A_0 \le 1$. This is reachable, and it
-realizes the rule exactly. It is an equilibrium of the circuit's variance rule
-(Eq. dg, with $\mu$ tracking the mean) iff
+**Realizability.** $T = \mathrm{diag}(h)$ with $h_i = Cp_i^\beta/A_0 \le 1$ is reachable and realizes
+the rule exactly.
+
+**Equilibrium condition.** It is an equilibrium of Eq. dg iff
 
 $$
-\theta_i = p_i(1-p_i)\,R_i^2, \qquad R_i = \frac{Cp_i^\beta}{\sqrt{\sigma^2 + MC^2p_i^{2\beta}}}
-\;\Rightarrow\;
-\theta_i \approx \frac{C^2}{\sigma^2}\,p_i^{1+2\beta}(1-p_i)\ (p_i \gg p_c), \qquad
-\theta_i \to \frac{p_i(1-p_i)}{M}\ (p_i \ll p_c).
+\theta_i = p_i(1-p_i)R_i^2 \;\approx\; \tfrac{C^2}{\sigma^2}p_i^{1+2\beta}(1-p_i)\ (p_i \gg p_c),
+\qquad \to \tfrac{p_i(1-p_i)}{M}\ (p_i \ll p_c),
 $$
 
-This was checked against direct variances to $2\times10^{-16}$ (Fig. B a).
+checked to $2\times10^{-16}$ (Fig. B a). This also requires:
+- the frame contains the axis directions
+- the remaining directions stay pinned ($\mathrm{Var}_j \le \theta_j$)
+- $\tau_\mu$ is much longer than a presentation. With 30-ms presentations and $\tau_\mu$ = 2 s, the
+  running mean biases the variance estimate by about −0.7%.
+- responses settle within each presentation
 
-**The targets depend on the stimulus probabilities.** A circuit with fixed, environment-independent
-targets therefore implements a different rule. Without saturation it implements $\beta = -1/2$, as
-above. For any other exponent, the normative rule needs targets that move with the environment.
+**Targets depend on the environment** unless $\beta = -1/2$ and the responses are unsaturated.
 
-### Broad tuning (the model's tuning, $w = 0.75$ rad, $N = 13$)
+### Broad tuning ($w = 0.75$ rad, $N = 13$, $K = 182$ Mercedes frame)
 
-**What a linear map can do.** A fixed linear adaptation gives
-$A(s)^2 = z(s)^\top T^2 z(s)$. We fit $A(s) = Cp(s)^\beta$ on 104 orientations with three classes of
-$T$. The constraint $z' \ge 0$ is not imposed, so these errors are lower bounds.
+**Setup.** A fixed linear adaptation gives $A(s)^2 = z(s)^\top T^2 z(s)$. We fit $A(s) = Cp(s)^\beta$
+on 104 orientations, measuring the error as rms in $\ln A$:
+- **Any symmetric $T$** and **suppression-only $0 \prec T \preceq I$**, with $z'$ unconstrained.
+  These are formula-level reference classes.
+- **The circuit $T(g)$**, $g \ge 0$, with $z' \ge 0$ enforced by penalty continuation, best of 4
+  starts. The fitted state is then a valid fixed point.
 
-| $\beta$ | env. ($A$ range) | any symmetric $T$ | $0 \prec T \preceq I$ | circuit, $g \ge 0$ | gains $> 0$ | min $z'$ (circuit fit) |
+| $\beta$ | env. ($A$ range) | any symmetric $T$ | $0\prec T\preceq I$ | circuit (valid) | active gains | max $g$ |
 |---|---|---|---|---|---|---|
-| −0.31 | A (5.2×) | 0.009 (eig −16.5…15.2) | 0.111 | 0.118 | 13 | −0.068 |
-| −0.31 | B (2.0×) | 0.0009 | 0.0026 | 0.0045 | 78 | −0.059 |
-| −0.31 | C (1.3×) | <0.0001 | <0.0001 | 0.0001 | 178 | −0.003 |
-| −0.50 | A (14×) | 0.026 | 0.259 | 0.268 | 13 | −0.065 |
-| −0.15 | A (2.2×) | 0.002 | 0.034 | 0.039 | 13 | −0.051 |
+| −0.15 | A (2.2×) | 0.0023 | 0.034 | 0.040 | 15 | 124 |
+| −0.31 | A (5.2×) | 0.0091 | 0.111 | 0.146 | 19 | 409 |
+| −0.31 | B (2.0×) | 0.0009 | 0.0026 | 0.012 | 31 | 48 |
+| −0.31 | C (1.3×) | <0.0001 | <0.0001 | <0.0001 | 177 | 0.6 |
+| −0.50 | A (14×) | 0.026 | 0.259 | 0.339 | 30 | 423 |
+| −0.50 | B (3.2×) | 0.0033 | 0.0089 | 0.041 | 44 | 89 |
 
-(Error is rms in $\ln A$.)
+(Min $z'$ of the valid fits is $\ge -7\times10^{-6}$.)
 
-**What limits the fit.** The obstruction is *suppression-only adaptation combined with broad
-tuning*, not the frame:
-- The circuit is within about 6% of the best possible suppression-only map.
-- Reaching the normative profile in the narrow environment A requires amplifying some
-  population directions (eigenvalues ≫ 1), which $g \ge 0$ forbids.
+**What the fits show.**
+- **Broad environments (B, C):** the circuit tracks the normative profile closely.
+- **Narrow environment (A):** the circuit under-delivers at the rarest orientations ($A/A_0$ peaks
+  at about 0.69 instead of 1.0 at 120°; Fig. B c).
+- **The unconstrained map is not physical.** Its near-perfect fit works only by amplifying the
+  near-null directions of the drive: the drive matrix has singular values 0.29, 0.11, 0.11, and
+  then $\le 0.0025$.
+- **The obstruction is suppression-only adaptation under broad tuning.**
+- **Optimality.** The valid-circuit errors are what the optimizer achieved, i.e. upper bounds on the
+  best valid state. An independent fit to the exact rectified fixed point found 0.137–0.141 for
+  env A.
 
-In practice the circuit cannot sharpen the suppression profile beyond the tuning width. It
-under-delivers the response at the rarest orientations (Fig. B c: $A/A_0$ reaches 0.75 instead of
-1.0 at 120° in A).
+### Targets
 
-**Validity of the fitted states.** All best circuit fits have some $z' < 0$, so Eq. y_steady is not
-exact there. They are best fits of the magnitude, not valid circuit states.
-
-### Targets the circuit would need
-
-**Definition.** The targets that would hold the normative responses $y(s) = R(s)\,n(s)$, with
-$n = z/\|z\|$, at a variance-rule equilibrium are
+**(a) Idealized.**
 
 $$
-\theta_i = \mathrm{Var}_p[w_i^\top y(s)] = \mathbb{E}_p\!\big[R^2 (w_i^\top n)^2\big] - \mathbb{E}_p\!\big[R\, w_i^\top n\big]^2 .
+\theta_i = \mathrm{Var}_p[w_i^\top R(s)n(s)] = \mathbb{E}_p[R^2(w_i^\top n)^2] - \mathbb{E}_p[R\,w_i^\top n]^2,
+\qquad n = z/\|z\|.
 $$
 
-This is the uniform-environment construction with each stimulus reweighted by $p(s)R(s)^2$. Without
-saturation that weight is $\propto p^{1+2\beta}$, and with saturation it is $\propto p$.
+This is the uniform-environment construction reweighted by $p(s)R(s)^2$. It assumes per-stimulus
+scaling, which no fixed $T$ produces under broad tuning, **so these are not targets the circuit
+can reach**.
 
-**Comparison with the current targets.**
-- Your current targets, $\mathrm{diag}(W^\top\Sigma_\text{uniform}W)$ from
-  `uniform_target_covariance_mid_c.csv`, are exactly proportional to the unadapted
-  uniform-environment targets (log-correlation 1.000).
-- Relative to those, the normative targets differ by environment-dependent factors (Fig. B d):
+**(b) Self-consistent (the answer to "what targets would the circuit need").** These are the marginal
+variances of the best valid circuit state $g^*$. They make $g^*$ an equilibrium of Eq. dg for its
+active gains. For pinned gains, any target at or above that variance works.
 
-  | environment | median ratio | range of ratios |
-  |---|---|---|
-  | A | 0.21 | 0.002–2.3 |
-  | B | 0.27 | 0.01–2.5 |
-  | C | 0.31 | 0.07–1.05 |
+Relative to your current targets (Fig. B d):
 
-  The deepest reductions are for frame vectors aligned with the frequent orientations.
+| env | ratio range, active gains | log-correlation with the idealized targets |
+|---|---|---|
+| A | 0.00–0.38 | 0.14 |
+| B | 0.00–0.59 | 0.32 |
+| C | 0.04–3.1 | 0.85 |
 
-**Caveat.** These targets are defined from the exact normative responses, which the circuit cannot
-realize in environment A.
+In the narrow environments, realizable targets are thus far from the idealized ones.
 
-## Open points (not established)
+**Current targets.** Your current targets ($\mathrm{diag}(W^\top\Sigma W)$ from
+`uniform_target_covariance_mid_c.csv`) equal $0.322\times$ the unadapted uniform-environment response
+variances along every frame direction (log-correlation 1.000, spread 2.3%). They therefore already
+ask for about 3× suppression in a uniform environment.
 
-- **Whether the circuit reaches the normative responses on its own.** A prototype integrated the
-  averaged covariance gain dynamics from $g = 0$ with the normative targets. It did not converge to
-  the normative magnitudes:
-  - env A stalled at about 34% rms error
-  - env B drifted
-  - env C matched its targets to 0.1% but with responses 15–17% from the fit
-
-  So targets alone may not determine the state (pinned gains, overcomplete frame). This was a
-  quick, ad hoc integration and is not reported as a result.
-- **Protocol differences from `power_law.py`.** That script:
-  - adapts at contrast 1.0 and probes at 0.8
-  - adapts with small stimuli and probes with large ones (here $M$ is the same for both)
-  - routes a constant surround baseline (which acts like a larger $\sigma$)
-
-  None of these change the lemma. All of them change $p_c$.
+**Caveats.**
+- Whether the circuit's own gain dynamics, given these targets, converge to $g^*$ from $g = 0$ has
+  not been tested. An earlier ad hoc prototype with the idealized targets did not converge.
+- The fits for env A use large gains (up to about 400), so the dynamics would be stiff.
 
 ## Draft text for the manuscript
 
-*Breakdown of the power law (Results or Supplementary Note).* To see why the power law must fail at
-extreme probability ratios, note that with a uniform normalization pool the steady state
-(Eqs. 10–11) fixes the magnitude of the population response as a function of the magnitude of the
-adapted drive alone: $\|\boldsymbol y\| = A/\sqrt{\sigma^2 + MA^2}$, where $A = \|\boldsymbol z'\|$ and
-$M$ is the number of receptive fields the stimulus covers. This holds for any adaptation of the
-drive. Suppose adaptation imposed the power law exactly on the drive, $A = C\,p^\beta$. After
-normalization the local exponent becomes $\beta/[1 + (p_c/p)^{2|\beta|}]$, with
-$p_c = (C\sqrt{M}/\sigma)^{1/|\beta|}$. The power law therefore survives for common stimuli but
-flattens for stimuli rarer than $p_c$, whose weakly adapted responses approach the normalization
-ceiling $1/\sqrt{M}$. Because this correction depends on the two probabilities separately, not only
-on their ratio, it both bends and scatters the log–log relation. For the environments of Fig. 4 an
-exact power law with $\beta = -0.31$ becomes $\beta = -0.21$ ($R^2 = 0.99$) within one decade and
-$\beta = -0.17$ ($R^2 = 0.96$) over two decades for small stimuli. For large stimuli it becomes
-$\beta = -0.09$ ($R^2 = 0.97$) and $-0.06$ ($R^2 = 0.90$). More generally, gains are nonnegative,
-so adaptation can only suppress; every adapted response is then bounded by the normalized unadapted
-response, $R \le R_0 < 1/\sqrt{M}$. A power law with exponent $\beta$ can therefore span at most
-$\log_{10}(R_0/R_\text{min})/|\beta|$ decades of probability ratio, whatever the adaptation rule.
-The extent of the breakdown, $\log_{10}(\sqrt{M}A_0/\sigma)/|\beta|$ decades at the rare end, makes
-two testable predictions. The breakdown should grow with stimulus size and with contrast, by
-$1/|\beta|$ decades per decade of contrast, and it should disappear for stimuli whose unadapted
-response lies below the semi-saturation point. The experimentally reported exponents lie in
-$[-0.4, -0.15]$ over $|\log_{10}p_X/p_Y| \le 1$ [CITATION NEEDED].
+Use this only after deciding how it fits the Fig. 4 protocol (see "Consequence for the manuscript's
+breakdown claim"). As written, it supports a breakdown when *adapted* responses dominate the
+normalization pool. It does not support one for adaptation with small stimuli tested with large ones.
 
-Before using this text, decide which form of breakdown the manuscript's own simulation shows: the
-smooth roll-off, or gain pinning (see "Where the circuit differs" above).
+> *Why normalization limits the power law.* With a uniform normalization pool, the steady state
+> (Eqs. 10–11) makes the magnitude of the population response a fixed function of the magnitude of
+> the adapted drive, $\|\boldsymbol y\| = A/\sqrt{\sigma^2 + B + MA^2}$, where $A = \|\boldsymbol z'\|$, $M$ is the
+> number of identically adapted receptive fields the stimulus covers and $B$ collects the remaining
+> pool. This holds for any adaptation of the drive. Suppose adaptation imposed the power law exactly
+> on the drive, $A = C\,p^\beta$. After normalization the local exponent becomes
+> $\beta/[1 + (p_c/p)^{2|\beta|}]$, with $p_c = (C\sqrt M/\sqrt{\sigma^2 + B})^{1/|\beta|}$. The power
+> law survives for common stimuli but flattens for stimuli rarer than $p_c$, whose weakly adapted
+> responses approach the normalization ceiling. Because the correction depends on the two
+> probabilities separately rather than on their ratio, it both bends and scatters the log–log
+> relation. For the environments of Fig. 4 and adaptation confined to the classical receptive field,
+> an exact power law with $\beta = -0.31$ becomes $\beta = -0.21$ ($R^2 = 0.99$) within one decade and
+> $\beta = -0.17$ ($R^2 = 0.96$) over two decades. When adaptation and test cover the surround as well,
+> it becomes $\beta = -0.09$ ($R^2 = 0.97$) and $\beta = -0.06$ ($R^2 = 0.90$). Because gains are
+> nonnegative, adaptation can only suppress, so every adapted response is bounded by the normalized
+> unadapted response. A power law with exponent $\beta$ can therefore span at most
+> $\log_{10}(R_0/R_\text{min})/|\beta|$ decades of probability ratio, whatever the adaptation rule. The
+> bent range, $\log_{10}(\sqrt M A_0/\sqrt{\sigma^2+B})/|\beta|$ decades at the rare end, predicts a
+> breakdown that grows with contrast (by $1/|\beta|$ decades per decade) and with the size of the
+> adapted region. It vanishes when the unadapted response lies below semi-saturation, or when an
+> unadapted surround dominates the normalization pool. Experimentally reported exponents lie in
+> $[-0.4, -0.15]$ over $|\log_{10}p_X/p_Y| \le 1$ [CITATION NEEDED].
 
 ## Verification
 
 | Check | Result |
 |---|---|
-| Lemma vs `get_response_offline` (M = 1, 6; random per-stimulus scalings) | $3\times10^{-16}$ |
-| Closed-form log ratio vs direct evaluation | $2\times10^{-16}$ |
-| Local-exponent formula vs numerical derivative | $7\times10^{-6}$ (finite-difference error) |
-| Circuit bound $\|T(g)z\| \le \|z\|$, 200 random $g \ge 0$ | max ratio 0.98 |
-| Labeled-line targets vs direct variance | $2\times10^{-16}$ |
-| Target formula (second-moment form) vs direct variance | $5\times10^{-13}$ |
-| Independent review (`model-verifier` subagent) | pending |
+| Lemma vs `get_response_offline` ($M = 1$, $6$, protocol with unadapted surround) | $4\times10^{-16}$ |
+| Closed-form ratio vs direct | $2\times10^{-16}$ |
+| Local exponent vs numerical derivative | $7\times10^{-6}$ (finite-difference error) |
+| Circuit bound, 200 random $g \ge 0$ | max ratio 0.98 |
+| Labeled-line targets | $2\times10^{-16}$ |
+| Idealized target formula | $5\times10^{-13}$ |
+
+**Independent review** (`model-verifier` subagent, its own derivations and code):
+- **Formulas:** re-derived the lemma, the closed form, $p_c$ and the bound (with a proof).
+- **Numbers:** reproduced all saved numbers ($\le 10^{-6}$).
+- **Gradients:** checked the analytic gradients ($2\times10^{-9}$).
+- **Problems found, now fixed:**
+  - the protocol mismatch
+  - circuit fits that violated $z' \ge 0$, so they were not valid states
+  - "required targets" that the circuit could not reach
+
+**Not done.** No dynamics were simulated here:
+- Stability and convergence of the circuit to the fitted states are untested.
+- The manuscript's own simulation has not been re-examined (pinned gains, normalization-off control).

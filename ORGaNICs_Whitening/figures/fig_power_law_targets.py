@@ -86,7 +86,7 @@ def draw(d):
     ax_d.set_xlim(0, 180)
     ax_d.set_xticks([0, 90, 180])
     ax_d.set_xlabel('Orientation read by frame vector (°)')
-    ax_d.set_ylabel(r'Self-consistent $\theta_i$ / uniform-environment $\theta_i$')
+    ax_d.set_ylabel(r'$\theta_i$ (self-consistent / uniform)')
     ax_d.text(0.03, 0.03, 'open: pinned gain (lower bound)', transform=ax_d.transAxes, fontsize=5)
     ax_d.legend(loc='lower right', fontsize=5, markerscale=1.5)
 

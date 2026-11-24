@@ -132,7 +132,7 @@ def draw(d):
     ax_f.set_xlabel('Stimulus contrast')
     ax_f.set_ylabel(r'Bent range at the rare end, $\log_{10}(p_c/p_\min)$')
     ax_f.text(0.03, 0.97, 'band: probe probability span', transform=ax_f.transAxes, va='top', fontsize=5)
-    ax_f.legend(loc='lower right', fontsize=5)
+    ax_f.legend(loc='upper left', bbox_to_anchor=(0.0, 0.9), fontsize=5)
 
     panel_letters(axes.ravel(), x=-0.22)
     return fig
