@@ -81,8 +81,8 @@ SEED_QUASI = 20261124
 SEED_CIRCUIT = 20261125
 STIM_MS = 30.0            # presentation duration (power_law.STIMULUS_DURATION)
 TAU_G_QUASI = (500.0, 2000.0)   # V1Dynamics_Surround.tau_g, manuscript tau_g (ms)
-QUASI_PRESENTATIONS = 60000
-QUASI_BURN_IN = 20000
+QUASI_PRESENTATIONS = 150000   # 4500 s; slowest gain mode ~175 tau_g at theta = 0.3 m0 (M = 1, a = 1)
+QUASI_BURN_IN = 100000
 CIRCUIT_SECONDS = 3.0     # RK4 run per environment, started at the analytic gains
 DT = 0.1                  # ms
 
@@ -110,10 +110,11 @@ def make_drive(tuning_width=TUNING_WIDTH, contrast=CONTRAST):
     return drive
 
 
-def steady_y(h, Z, M, sigma=SIGMA):
+def steady_y(h, Z, M, sigma=None):
     '''Fixed-point membrane potentials y (N, S) for gains h_n = 1/(1+g_n) and drive Z (N, S).
     Eq. z_prime with W_yv = I: z' = D(h) z.  Eq. y_steady with an all-ones pool over M identical
     RFs: y = z' / sqrt(sigma^2 + M sum_m z'_m^2).'''
+    sigma = SIGMA if sigma is None else sigma
     zp = h[:, None] * Z                                            # Eq. z_prime
     return zp / np.sqrt(sigma ** 2 + M * np.sum(zp ** 2, axis=0))  # Eq. y_steady
 
@@ -209,8 +210,9 @@ def beta_fourier(rho, a, b, m=1, tuning_width=TUNING_WIDTH):
 def beta_linear_matrix(h, Z, w, Zp, M, a, b, q, qp):
     '''Exact first-order response of log R_b at the probes to a perturbation log p -> log p + eps q
     around the equalized state for the reference w (discrete neurons, no translation invariance
-    assumed). Returns d log R_b(probes) / d eps.
-        a eta = -K q + a K diag(rho) W eta,   d log R_b = b (W2b eta - rho W eta)'''
+    assumed). Returns d log R_b(probes) / d eps. Pinned gains (h = 1, E_w[r] < theta) stay pinned
+    to first order (eta = 0); only free gains respond.
+        a eta = -K (q - E_w[q]) + a K diag(rho) W eta,   d log R_b = b (W2b eta - rho W eta)'''
     def parts(Zs):
         zp = h[:, None] * Zs
         A = np.sum(zp ** 2, axis=0)
@@ -221,7 +223,11 @@ def beta_linear_matrix(h, Z, w, Zp, M, a, b, q, qp):
     rho, W, _ = parts(Z)
     Ya = rates(h, Z, M, a) * w[None, :]
     K = Ya / Ya.sum(axis=1, keepdims=True)                  # (N, S)
-    eta = -np.linalg.solve(a * np.eye(Z.shape[0]) - a * K @ (rho[:, None] * W), K @ q)
+    free = h < 1.0
+    Kf = K[free]
+    eta = np.zeros(Z.shape[0])
+    eta[free] = -np.linalg.solve(a * np.eye(free.sum()) - a * Kf @ (rho[:, None] * W[:, free]),
+                                 Kf @ (q - w @ q))
     rho_p, W_p, W2b_p = parts(Zp)
     return b * (W2b_p @ eta - rho_p * (W_p @ eta))
 
@@ -427,6 +433,23 @@ def main(smoke=False):
     print(f'   max |numeric - matrix| = {ver["lin_num_vs_matrix_max_abs"]:.2e}, '
           f'max |matrix - Fourier| = {ver["lin_matrix_vs_fourier_max_abs"]:.2e}, '
           f'max rel err of rho = (theta/theta_sat)^(2/a): {ver["rho_formula_max_rel_err"]:.2e}')
+    # Non-uniform reference (environment B, so E_w[q] != 0) and a shifted q: the first-order operator
+    # must be invariant to q -> q + 1 and match central finite differences.
+    w_ref = environment_masses(grid)['B']
+    theta = THETA_SCATTER * unadapted_mean_rate(Z, unif, 1, 1)
+    h_ref, _, _ = solve_equalization(Z, w_ref, theta, 1, 1, tol=1e-15)
+    d_mat = beta_linear_matrix(h_ref, Z, w_ref, Zp, 1, 1, 1, q_grid, q_probe)
+    d_shift = beta_linear_matrix(h_ref, Z, w_ref, Zp, 1, 1, 1, q_grid + 1, q_probe + 1)
+    logR = []
+    for sgn in (1, -1):
+        w_pm = w_ref * np.exp(sgn * 1e-5 * q_grid)
+        h_pm, _, _ = solve_equalization(Z, w_pm / w_pm.sum(), theta, 1, 1, tol=1e-15)
+        logR.append(np.log(np.linalg.norm(rates(h_pm, Zp, 1, 1), axis=0)))
+    d_fd = (logR[0] - logR[1]) / 2e-5
+    ver['lin_nonuniform_ref_matrix_vs_fd_max_abs'] = float(np.max(np.abs(d_mat - d_fd)))
+    ver['lin_nonuniform_ref_shift_invariance_max_abs'] = float(np.max(np.abs(d_mat - d_shift)))
+    print(f'   non-uniform reference: |matrix - finite diff| = {ver["lin_nonuniform_ref_matrix_vs_fd_max_abs"]:.1e}, '
+          f'|q vs q+1| = {ver["lin_nonuniform_ref_shift_invariance_max_abs"]:.1e}')
     out['harmonics'] = np.array([[kernel_harmonic(p, m) for m in (1, 2, 3)] for p in (1, 2, 4)])
 
     # ---- 3. Manuscript environments: theta sweep ----
@@ -518,6 +541,7 @@ def main(smoke=False):
     # 5b. Averaged gain ODE from g = 0 and from random g0 vs the fixed-point solver; Jacobian
     rng = np.random.default_rng(SEED_QUASI)
     ode_err, max_eig = 0.0, -np.inf
+    slowest = {}   # slowest relaxation time of the averaged gain dynamics, in units of tau_g
     masses = environment_masses(grid)
     for M in M_VALUES:
         for a in (1, 2):
@@ -531,8 +555,12 @@ def main(smoke=False):
                 if np.any(g_star > 0):
                     J = averaged_jacobian(Z, w, M, a, g_star)
                     max_eig = max(max_eig, np.max(np.linalg.eigvals(J).real))
+                    slowest[f'M{M}_a{a}_{env}'] = float(-1 / np.max(np.linalg.eigvals(J).real))
     ver['averaged_ode_vs_solver_max_err'] = float(ode_err)
     ver['averaged_jacobian_max_real_eig'] = float(max_eig)
+    ver['slowest_gain_mode_over_tau_g'] = slowest
+    print('   slowest averaged-gain mode (units of tau_g) at theta = 0.3 m0: '
+          + ', '.join(f'{k} {v:.0f}' for k, v in slowest.items() if k.endswith('_A')))
     print(f'   averaged gain ODE vs solver: max |g_ode - g*| / max(1, max g*) = {ode_err:.2e}; '
           f'max Re(eig) of d<r>/dg at g* = {max_eig:.3e} (< 0: stable)')
 
