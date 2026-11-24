@@ -272,30 +272,36 @@ and $\theta_\text{sat} = \langle z^a\rangle/(M\sum_m z_m^2)^{a/2}$.
   discrete first-order operator and the closed form above.
 - **Verification simulations:**
   - Quasi-static stochastic adaptation: one stimulus per 30 ms, fast variables at their fixed point,
-    forward Euler for $g$ followed by the clamp, $\tau_g$ = 0.5 s and 2 s, 60000 presentations, seed
-    20261124.
+    forward Euler for $g$ followed by the clamp, $\tau_g$ = 0.5 s and 2 s, 150000 presentations
+    (burn-in 100000), seed 20261124.
   - Full circuit: `V1Dynamics_Surround` with $\boldsymbol{W}_{yv} = \boldsymbol{I}$ and the
     first-order rule (`supplementary/alternative_rules.GainRuleDynamics`), fixed-step RK4, dt = 0.1 ms,
     3 s per environment from the analytic gains, seed 20261125.
 
 ### Verification
 
-- **Exact results:** labeled-line formula and $\theta/\tilde p$ identity to $\le 2\times10^{-13}$;
-  KKT residuals $\le 2\times10^{-13}$.
-- **Weak-bias theory:** matches numerics to $6\times10^{-8}$ (matrix form) and $2.5\times10^{-4}$
-  (closed form).
+- **Exact results:** labeled-line formula to $10^{-13}$; KKT residuals (equivalently the
+  $\theta/\tilde p$ identity, which restates them) $\le 2\times10^{-13}$.
+- **Weak-bias theory:** matches numerics to $6\times10^{-8}$ (matrix form; $2\times10^{-11}$ around a
+  non-uniform reference) and $2.5\times10^{-4}$ (closed form).
 - **Gain dynamics:** the averaged gain ODE converges to the solver's gains from $g = 0$ and from
   random initial gains (error $2\times10^{-9}$). Jacobian eigenvalues on the free gains are negative.
-- **Stochastic adaptation:** mean gains within 0.7% ($\tau_g$ = 0.5 s) and 2.6% (2 s) of the
-  equilibrium; gain s.d. 1.3–2.2%; $g \ge 0$ at every step.
+- **Stochastic adaptation:** mean gains within 0.5% of the equilibrium ($\tau_g$ = 0.5 s and 2 s);
+  gain s.d. 0.7–1.7%; $g \ge 0$ at every step.
+- **Equilibrium uniqueness:** the solver iteration is a contraction, so the KKT point is unique
+  (independent review by the `model-verifier` subagent).
+- **Convergence time:** the slowest averaged-gain mode relaxes in $175\,\tau_g$ ($M = 1$, $a = 1$,
+  $\theta = 0.3\,m_0$). The equalized state is the converged limit, not what a 4.2-s adaptation
+  reaches.
 - **Full circuit:** time-averaged rates within +0.9% to +1.9% of $\theta$. The excess is a transient
   of the 30-ms presentations; correcting for it changes $\beta$ by 0.001.
 - **Not applicable:** the covariance-specific checks.
 
 ### Results (for the Results text)
 
-- Equalization makes every unpinned neuron's preferred response exactly $\theta/\tilde p$, a power
-  law with exponent $-1$ in the tuning-weighted probability.
+- Equalization makes every unpinned neuron's preferred response exactly $\theta/\tilde p$ (a
+  restatement of the equalization condition), i.e. a power law with exponent $-1$ in the
+  tuning-weighted probability.
 - In $p$ itself:
   - Labeled lines: an exact power law with $\beta = -1$, clipped where the gain clamp pins.
   - Model tuning ($w = 0.75$ rad), $|\log_{10}p_X/p_Y| \le 1$:

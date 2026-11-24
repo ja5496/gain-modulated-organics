@@ -26,8 +26,10 @@ exponent.
 
 1. **Exactly, but in the wrong variable.** At the equalized state, every unpinned neuron's response
    at its preferred orientation is $r_n(\phi_n) = \theta/\tilde p_n$. Here $\tilde p_n$ is the stimulus
-   probability weighted by the neuron's normalized tuning curve. This is a power law with exponent
-   exactly $-1$. It holds for any normalization strength, contrast or target, but in $\tilde p$, not $p$.
+   probability weighted by the neuron's normalized tuning curve. This is the equalization condition
+   rewritten, not an independent prediction ($\tilde p$ depends on the adapted gains). Its use is to
+   reduce the question to how tuning smooths $p$: the response is a power law with exponent $-1$ in
+   $\tilde p$, not $p$.
 2. **In $p$ itself the power law is exact only for labeled lines** (non-overlapping tuning). There
    $\beta = -1$ exactly up to the point where the gain clamp $g \ge 0$ pins the neuron. Beyond that
    point the ratio is flat.
@@ -116,12 +118,14 @@ r_n(\phi_n) = \frac{\theta}{\tilde p_n}, \qquad
 \tilde p_n = \mathbb{E}_p\!\left[\left(\frac{y_n(s)}{y_n(\phi_n)}\right)^a\right].
 $$
 
-This is exact given Eq. y_steady. $D$ depends on all gains, but only through the kernel shape.
+This is exact given Eq. y_steady, but it is the KKT condition rewritten: $\tilde p_n =
+\mathbb{E}_p[r_n]/r_n(\phi_n)$. The content is interpretive. $D$, and hence the kernel shape, depends
+on all the adapted gains, so $\tilde p$ is not known before solving for the gains. For broad
+$p$ and weakly varying $D$ it reduces to $p$ convolved with the normalized tuning curve $f^a$.
 $\tilde p_n$ is the probability mass that neuron $n$ "sees" through its normalized tuning curve.
 It follows that the preferred-neuron response ratio is exactly $r_X/r_Y = (\tilde p_X/\tilde p_Y)^{-1}$.
 Equalization is a power law with exponent $-1$ in the smoothed probability, for every target,
-contrast and normalization strength (Fig. b: all points on slope $-1$; numerically exact to
-$2\times10^{-13}$).
+contrast and normalization strength (Fig. b: all points on slope $-1$).
 
 Whether a power law holds in the raw probability $p$ is therefore a question about how
 $\log \tilde p_X/\tilde p_Y$ relates to $\log p_X/p_Y$.
@@ -284,10 +288,22 @@ This is consistent in direction with the manuscript's second prediction (Discuss
   - The manuscript's $\beta = -0.31$ (covariance rule) was obtained with the mixed measure, and may
     shift if the measure is changed. This was not tested here.
 - **Contrast.** `power_law.py` adapts at contrast 1.0 and probes at 0.8. Here both are 0.8. Not tested.
-- **Convergence time.** Near the equalized state the averaged gain dynamics relax with time constant
-  roughly $\tau_g/(\theta\,h_n)$ (for $a = 1$ and small $\rho$, since $\partial r_n/\partial g_n = -r_n h_n$), about 30 s for $\tau_g = 0.5$ s and $\theta/m_0 = 0.3$
-  (adapted gains here are 2.8–10.6). The manuscript's 4.2 s adaptation would therefore not reach the
-  equalized state under this rule. The analysis describes the converged state.
+- **Convergence time.** The slowest mode of the averaged gain dynamics at the equalized state
+  (environment A, $\theta/m_0 = 0.3$) has relaxation time:
+  - $175\,\tau_g$ for $M = 1$, $a = 1$: 87 s at $\tau_g = 0.5$ s, 350 s at 2 s.
+  - $152\,\tau_g$ for $M = 1$, $a = 2$.
+  - $892\,\tau_g$ and $1775\,\tau_g$ for $M = 6$, $a = 1$ and $2$.
+  - $31\,\tau_g$ for $M = 0$ ($a = 1$), so normalization slows convergence.
+
+  The slowness follows from $\partial r_n/\partial g_n = -r_n h_n$ with small adapted rates and
+  $h_n$ (adapted gains here are 2.8–10.6). It grows further for smaller $\theta$. The manuscript's
+  4.2 s adaptation protocol would therefore be far from the equalized state under this rule. This
+  analysis describes the converged state, which a 4.2-s experiment-like simulation would not reach.
+- **Surround baseline.** "Small stimulus" ($M = 1$) here is a single RF. In `power_law.py`'s
+  'adapt CRF only' routing, the 5 surround sets also receive a constant baseline (0.15/`max_drive`),
+  which adds 0.044 to $D^2$ (about $2\sigma^2$). Folding it into $\sigma$
+  ($\sigma_\text{eff} = 0.259$, surround gains at 0) moves $\beta$ ($|x|\le1$) from −0.162 to −0.166,
+  with $R^2$ unchanged.
 - **Presentation transients.** The full circuit's fixed point equals Eq. y_steady exactly (frozen
   gains, constant stimulus: $10^{-10}$). But after a stimulus switch, residual $v$-feedback from the
   previous stimulus distorts responses for about 30–50 ms, so 30-ms presentations do not fully settle.
@@ -302,16 +318,32 @@ All checks are run by `analysis/power_law_equalization.py`; the numbers are in `
 | Check | Result |
 |---|---|
 | Labeled-line formula $R = \min(\theta/p, r_\text{max})$, all $M$, $a$ | max rel. err $1.1\times10^{-13}$ |
-| Identity $r_n(\phi_n) = \theta/\tilde p_n$, all unpinned neurons, all configurations | max rel. err $1.8\times10^{-13}$ |
+| Identity $r_n(\phi_n) = \theta/\tilde p_n$ (a restatement of the KKT condition, so this re-confirms the KKT residual) | max rel. err $1.8\times10^{-13}$ |
 | KKT residuals of the equalized state | $\le 1.8\times10^{-13}$ |
 | Weak-bias theory: matrix form vs finite-difference numerics; closed form vs matrix | $6\times10^{-8}$; $2.5\times10^{-4}$ |
+| Matrix form around a non-uniform reference (environment B) vs finite differences; invariance to $q \to q+1$ | $2\times10^{-11}$; $8\times10^{-17}$ |
 | $\rho = (\theta/\theta_\text{sat})^{2/a}$ | max rel. err $10^{-7}$ |
 | Stimulus-grid convergence (40 vs 80 points per neuron spacing) | $\beta$ changes by $10^{-6}$ |
 | Averaged gain ODE (forward Euler + clamp) from $g = 0$ and random $g_0$ vs solver | max err $1.8\times10^{-9}$ |
 | Stability: eigenvalues of $\partial\langle r\rangle/\partial g$ on the free gains | all real parts $< 0$ (max $-5.6\times10^{-4}$) |
-| Quasi-static stochastic adaptation, 60000 presentations of 30 ms, seed 20261124, $g \ge 0$ asserted at every step | $\langle g\rangle$ vs $g^*$ within 0.7% ($\tau_g$ = 0.5 s) and 2.6% ($\tau_g$ = 2 s); s.d. of $g$ 1.3–2.2% of $g^*$ |
+| Quasi-static stochastic adaptation from $g = 0$, 150000 presentations of 30 ms (burn-in 100000), seed 20261124, $g \ge 0$ asserted at every step | $\langle g\rangle$ vs $g^*$ within 0.5% for $\tau_g$ = 0.5 s and 2 s; s.d. of $g$ 0.7–1.7% of $g^*$ |
 | Full RK4 circuit (`GainRuleDynamics`, $W_{yv} = I$, first-order rule, dt = 0.1 ms, $\tau_g$ = 0.5 s), 3 s per environment from $g^*$, seed 20261125, $g \ge 0$ asserted | mean rate within +0.9% to +1.9% of $\theta$; gain drift < 0.11% |
 | Target feasibility | pinned gains reported for every configuration (table and Fig. e) |
+
+**Independent review** (`model-verifier` subagent, its own derivations and code):
+- **Formulas:** re-derived the fixed point, the labeled-line result and the weak-bias formula.
+- **Equilibrium:** proved that the solver's iteration is a contraction (Jacobian
+  $K\,\mathrm{diag}(\rho)W$ with row sums $\le \max\rho < 1$), so the KKT point is unique and the
+  iteration converges from any start. It matched the iteration to $10^{-11}$ with an independent root
+  solver.
+- **Power-law fits:** reproduced the saved fits to 5 decimals on a different grid.
+- **Fast subsystem:** confirmed that the fixed point equals a Radau integration of the fast subsystem
+  ($7\times10^{-16}$).
+- **RK4 step:** confirmed that the RK4 circuit at dt = 0.1 ms matches Radau on the same stimulus
+  sequence ($9\times10^{-6}$).
+- **Bug found:** a latent bug in the matrix form of the weak-bias theory (missing $-\mathbb{E}_w[q]$
+  term; pinned gains treated as free). It did not affect any reported number and is now fixed and
+  guarded by the non-uniform-reference check.
 
 The repository's covariance-specific checks (matching $(c-\mu)^2$ to $\theta_t$, the $N = 2$, $K = 3$
 covariance test) do not apply to this rule. Its analogue, time-averaged rate = $\theta$ for every
@@ -321,6 +353,6 @@ unpinned gain, is the KKT and circuit check above.
 
 ```bash
 cd ORGaNICs_Whitening
-python analysis/power_law_equalization.py          # ~1 min (about 30 s is the RK4 check)
+python analysis/power_law_equalization.py          # ~1 min (about 25 s is the RK4 check)
 python figures/fig_power_law_equalization.py
 ```
