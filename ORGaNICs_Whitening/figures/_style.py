@@ -32,6 +32,10 @@ COLORS = dict(
     pair_AB='#0072B2',      # environment pair A / B (power-law scatter)
     pair_AC='#D55E00',      # environment pair A / C
     pair_BC='#56B4E9',      # environment pair B / C
+    env_A='#0072B2',        # von Mises environment A (30 deg, kappa 6)
+    env_B='#D55E00',        # environment B (90 deg, kappa 3)
+    env_C='#E69F00',        # environment C (150 deg, kappa 1.5)
+    before_norm='#7F7F7F',  # normative power law before normalization
 )
 
 
