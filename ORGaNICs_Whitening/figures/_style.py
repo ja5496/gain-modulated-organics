@@ -26,6 +26,12 @@ COLORS = dict(
     tuned='#D55E00',        # time constants that settle within the deadline
     reference='#7F7F7F',    # analytic steady state, tolerance lines
     window='#EBEBEB',       # shading of the settling deadline window
+    norm_off='#E69F00',     # stimulus-dependent normalization removed (M = 0)
+    small_stimulus='#009E73',   # stimulus confined to the cRF (M = 1)
+    large_stimulus='#CC79A7',   # stimulus covering cRF and surround (M = 6)
+    pair_AB='#0072B2',      # environment pair A / B (power-law scatter)
+    pair_AC='#D55E00',      # environment pair A / C
+    pair_BC='#56B4E9',      # environment pair B / C
 )
 
 
