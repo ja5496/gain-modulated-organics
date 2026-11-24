@@ -21,13 +21,17 @@ Part A - normative adaptation, then normalization (exact).
 Part B - can the circuit implement it, and with what marginal targets?
     Labeled lines (exact): the normative state is reachable (diagonal T, h <= 1) and is an
     equilibrium of the variance rule iff theta_i = p_i (1 - p_i) R_i^2, R_i = R(C p_i^beta).
-    Broad tuning: the circuit's adapted magnitude is A(s)^2 = z(s)^T T^2 z(s). The best fits of
-    A(s) = C p(s)^beta by (i) any symmetric T, (ii) any 0 < T <= I (suppression only), and (iii)
-    the circuit T(g), g >= 0, on the N13_mercedes_K182 frame, show where the obstruction is. The
-    constraint z' >= 0 is not imposed, so the fit errors are lower bounds.
-    Marginal targets implied by the normative responses y(s) = R(s) n(s), n = z/||z||:
+    Broad tuning: the circuit's adapted magnitude is A(s)^2 = z(s)^T T^2 z(s). Reference fits of
+    A(s) = C p(s)^beta by (i) any symmetric T and (ii) any 0 < T <= I (suppression only), with z'
+    unconstrained (formula level), and (iii) the circuit T(g), g >= 0, on the N13_mercedes_K182 frame
+    with z' >= 0 enforced, so the fitted circuit state is a valid fixed point.
+    Marginal targets: (a) idealized, from the exact normative responses y(s) = R(s) n(s), n = z/||z||,
         theta_i = Var_p[w_i . y(s)] = E_p[R^2 (w_i.n)^2] - E_p[R (w_i.n)]^2
-    compared with the circuit's current uniform targets diag(W^T Sigma_uniform W).
+    which no fixed T can realize under broad tuning; (b) self-consistent, the marginal variances of
+    the best valid circuit state g*, which make g* an equilibrium of Eq. dg. Both are compared with
+    the circuit's current uniform targets diag(W^T Sigma_uniform W).
+    Part A cases: M1 (small stimulus), M6 (large, all sets adapted), P (power_law.py's protocol:
+    adapt small, probe large, unadapted surround adds B = 5 A_0^2 to the pool).
 
 Derivation and results: docs/power_law_normalization.md.
 Outputs: results/power_law_normalization/ (power_law_normalization.npz, params.json).
@@ -62,10 +66,17 @@ from power_law_equalization import (make_drive, PROBES, PAIRS, git_commit, git_d
 BETAS = (-0.15, -0.31, -0.4)       # normative exponents (-0.31: the manuscript's fitted value)
 BETA_MAIN = -0.31
 M_VALUES = (1, 6)                  # small (cRF only) and large (cRF + 5 surround sets) stimuli
+# Normalization cases (label, M, surround term B in units of A_0^2):
+#   M1  small stimulus, adapted and probed in the cRF only
+#   M6  large stimulus, adapted and probed in cRF + surround (all six sets adapt identically)
+#   P   power_law.py's protocol: adapt with small stimuli (surround sees only a constant baseline,
+#       so its gains go to 0), probe with large ones -> the unadapted surround adds B = 5 A_0^2
+CASES = (('M1', 1, 0.0), ('M6', 6, 0.0), ('P', 1, 5.0))
 FIT_RANGES = np.round(np.arange(0.25, 2.01, 0.05), 3)   # fit within |log10 p ratio| <= X
 CONTRASTS = (0.1, 0.2, 0.4, 0.8, 1.0)
 FRAME_PATH = os.path.join(REPO_ROOT, 'data/frames/N13_mercedes_K182_Frame.csv')
 TARGET_COV_PATH = os.path.join(REPO_ROOT, 'data/target_covs/uniform_target_covariance_mid_c.csv')
+CIRCUIT_STARTS = (0.01, 0.05, 0.3, 1.0)   # initial uniform gains for the valid circuit fits
 GRID_PER_NEURON = 8                # stimulus grid for Part B fits and targets (104 orientations)
 FIT_BETAS = (-0.15, -0.31, -0.5)
 SEED = 20261126
@@ -76,10 +87,12 @@ RESULTS_DIR = os.path.join(REPO_ROOT, 'results', 'power_law_normalization')
 # Part A: closed forms
 # =============================================================================================
 
-def normalized_magnitude(A, M, sigma=None):
-    '''Lemma (Eq. y_steady, all-ones pool over M identical RFs): ||y|| = A / sqrt(sigma^2 + M A^2).'''
+def normalized_magnitude(A, M, sigma=None, B=0.0):
+    '''Lemma (Eq. y_steady, all-ones pool, z' >= 0): the cRF magnitude is
+    ||y_cRF|| = A / sqrt(sigma^2 + B + M A^2), where M sets (cRF included) carry drive of magnitude A
+    and B = sum of ||z'||^2 over the other sets (B = 5 A_0^2 for an unadapted, fully driven surround).'''
     sigma = SIGMA if sigma is None else sigma
-    return A / np.sqrt(sigma ** 2 + M * A ** 2)
+    return A / np.sqrt(sigma ** 2 + B + M * A ** 2)
 
 
 def p_critical(C, beta, M, sigma=None):
@@ -124,20 +137,27 @@ def circuit_T(W, g):
     return np.linalg.inv(np.eye(W.shape[0]) + (W * g) @ W.T)
 
 
-def fit_circuit(W, Z, A_target, g0=0.05):
-    '''Gains g >= 0 minimizing sum_s (log ||T(g) z(s)|| - log A_target(s))^2 (L-BFGS-B, analytic
-    gradient d log A / d g_i = -(w_i.T^2 z)(w_i.T z) / A^2).'''
-    def fg(g):
-        T = circuit_T(W, g)
-        U = T @ Z
-        V = T @ U
-        A2 = np.sum(U ** 2, axis=0)
-        r = 0.5 * np.log(A2) - np.log(A_target)
-        J = -((V.T @ W) * (U.T @ W)) / A2[:, None]
-        return 0.5 * np.sum(r ** 2), J.T @ r
-    sol = minimize(fg, np.full(W.shape[1], g0), jac=True, method='L-BFGS-B',
-                   bounds=[(0, None)] * W.shape[1], options=dict(maxiter=20000, ftol=1e-15, gtol=1e-12))
-    return sol.x, float(np.sqrt(2 * sol.fun / Z.shape[1]))
+def fit_circuit_valid(W, Z, A_target, lams=(1e1, 1e3, 1e5, 1e7), g0=0.05):
+    '''Circuit gains g >= 0 fitting A(s) = C p^beta while keeping z' = T(g) z >= 0, so that Eq.
+    y_steady (and the lemma) hold exactly at the fitted state: penalty 0.5 lam sum min(z', 0)^2,
+    continued over increasing lam with warm starts. d z'_s / d g_i = -T w_i (w_i . z'_s).'''
+    g = np.full(W.shape[1], g0)
+    for lam in lams:
+        def fg(g):
+            T = circuit_T(W, g)
+            U = T @ Z
+            V = T @ U
+            A2 = np.sum(U ** 2, axis=0)
+            r = 0.5 * np.log(A2) - np.log(A_target)
+            J = -((V.T @ W) * (U.T @ W)) / A2[:, None]
+            neg = np.minimum(U, 0.0)
+            pen_grad = -lam * np.sum((W.T @ (T @ neg)) * (W.T @ U), axis=1)
+            return 0.5 * np.sum(r ** 2) + 0.5 * lam * np.sum(neg ** 2), J.T @ r + pen_grad
+        g = minimize(fg, g, jac=True, method='L-BFGS-B', bounds=[(0, None)] * W.shape[1],
+                     options=dict(maxiter=20000, ftol=1e-15, gtol=1e-12)).x
+    U = circuit_T(W, g) @ Z
+    err = float(np.sqrt(np.mean((np.log(np.linalg.norm(U, axis=0)) - np.log(A_target)) ** 2)))
+    return g, err, float(U.min())
 
 
 def fit_symmetric(Z, A_target):
@@ -222,7 +242,6 @@ def main(smoke=False):
     print('Part A: normative power law, then normalization')
     # A1. Lemma against the model's own offline fixed point (V1Dynamics_Surround, gains zero,
     # stimulus kappa(s) z(s) in M sets, zero elsewhere)
-    sys.path.insert(0, os.path.join(REPO_ROOT, 'supplementary'))
     from simulation import V1Dynamics_Surround
     from tunings import V1Tunings
     from response_tools import get_response_offline
@@ -238,26 +257,35 @@ def main(smoke=False):
         y = get_response_offline(dyn, stim, np.zeros((N_RF * n_sets,) * 2), rectify=False)[:N_RF]
         lemma_err = max(lemma_err, np.max(np.abs(np.linalg.norm(y, axis=0)
                                                   / normalized_magnitude(np.linalg.norm(zprime, axis=0), M) - 1)))
+    # power_law.py protocol: cRF adapted (kappa z), five surround sets unadapted (z)
+    dyn = V1Dynamics_Surround(V1Tunings(N=N_RF), SimpleNamespace(W=np.eye(N_RF), dim=N_RF, K=N_RF), N_RF=N_RF,
+                              N_SETS=6, target_covariance_path=TARGET_COV_PATH)
+    stim = np.concatenate([zprime] + [Zp] * 5, axis=0)
+    y = get_response_offline(dyn, stim, np.zeros((N_RF * 6,) * 2), rectify=False)[:N_RF]
+    lemma_err = max(lemma_err, np.max(np.abs(np.linalg.norm(y, axis=0)
+                                              / normalized_magnitude(np.linalg.norm(zprime, axis=0), 1, B=5 * A0 ** 2) - 1)))
     ver['lemma_vs_offline_fixed_point_max_rel_err'] = float(lemma_err)
-    print(f'   lemma ||y|| = A/sqrt(sigma^2 + M A^2) vs get_response_offline: max rel err {lemma_err:.1e}')
+    print(f'   lemma ||y|| = A/sqrt(sigma^2 + B + M A^2) vs get_response_offline (M = 1, 6; protocol P): '
+          f'max rel err {lemma_err:.1e}')
 
     # A2. Before / after for the manuscript environments; closed form vs direct evaluation
     closed_err, loc_err = 0.0, 0.0
     for beta in BETAS:
         C = A0 * p_min ** abs(beta)
-        for M in M_VALUES:
-            p_c = p_critical(C, beta, M)
+        for label, M, B_units in CASES:
+            sig_eff = np.sqrt(SIGMA ** 2 + B_units * A0 ** 2)
+            p_c = p_critical(C, beta, M, sigma=sig_eff)
             R_pre = {e: C * P[e] ** beta for e in P}
-            R_post = {e: normalized_magnitude(R_pre[e], M) for e in P}
+            R_post = {e: normalized_magnitude(R_pre[e], M, sigma=sig_eff) for e in P}
             x, y_pre = pooled(P, R_pre)
             _, y_post = pooled(P, R_post)
             pX = np.concatenate([P[X] for X, Y in PAIRS])
             pY = np.concatenate([P[Y] for X, Y in PAIRS])
             closed_err = max(closed_err, np.max(np.abs(ratio_after(pX, pY, beta, p_c) - y_post)))
             pg = np.logspace(-3, 0.5, 200)
-            num = np.gradient(np.log(normalized_magnitude(C * pg ** beta, M)), np.log(pg))
+            num = np.gradient(np.log(normalized_magnitude(C * pg ** beta, M, sigma=sig_eff)), np.log(pg))
             loc_err = max(loc_err, np.max(np.abs(num[1:-1] - local_exponent(pg, p_c, beta)[1:-1])))
-            key = f'b{abs(beta):.2f}_M{M}'
+            key = f'b{abs(beta):.2f}_{label}'
             out[f'x_{key}'], out[f'ypre_{key}'], out[f'ypost_{key}'] = x, y_pre, y_post
             out[f'fits_pre_{key}'] = fits_vs_range(x, y_pre)
             out[f'fits_post_{key}'] = fits_vs_range(x, y_post)
@@ -265,23 +293,27 @@ def main(smoke=False):
             out[f'C_{key}'] = C
             f = out[f'fits_post_{key}']
             i1, i2 = np.argmin(np.abs(f[:, 0] - 1)), len(f) - 1
-            print(f'   beta {beta}, M {M}: p_c = {p_c:.3g} ({np.log10(p_c / p_min):+.2f} decades above p_min); '
+            print(f'   beta {beta}, {label}: p_c = {p_c:.3g} ({np.log10(p_c / p_min):+.2f} decades above p_min); '
                   f'after normalization |x|<=1: beta {f[i1, 1]:.3f} R2 {f[i1, 2]:.3f}; '
                   f'all (|x|<=2): beta {f[i2, 1]:.3f} R2 {f[i2, 2]:.3f}')
     ver['ratio_closed_form_max_abs_err'] = float(closed_err)
     ver['local_exponent_formula_max_abs_err'] = float(loc_err)
     print(f'   closed-form ratio vs direct: {closed_err:.1e}; local exponent formula vs numerical derivative: {loc_err:.1e}')
 
-    # A3. Breakdown scale vs contrast and stimulus size
+    # A3. Breakdown scale vs contrast and stimulus size. Convention: at every contrast the rarest
+    # probe (same p_min) is unadapted, C = A_0(c) p_min^|beta|, so log10(p_c/p_min) =
+    # log10(sqrt(M) A_0 / sigma_eff) / |beta|. Case ids: 1 = M1, 6 = M6, 0 = protocol P.
     gen_scale = A0 / CONTRAST
     pc_table = []
-    for M in M_VALUES:
+    for label, M, B_units in CASES:
         for c in CONTRASTS:
-            pc_table.append((M, c, np.log10(np.sqrt(M) * gen_scale * c / SIGMA) / abs(BETA_MAIN)))
+            a0 = gen_scale * c
+            sig_eff = np.sqrt(SIGMA ** 2 + B_units * a0 ** 2)
+            pc_table.append((M if label != 'P' else 0, c, np.log10(np.sqrt(M) * a0 / sig_eff) / abs(BETA_MAIN)))
     out['pc_table'] = np.array(pc_table)
     print('   log10(p_c / p_min) at beta = -0.31 (negative: no bending above the rarest stimulus):')
-    for M in M_VALUES:
-        print('     M = %d: ' % M + ', '.join(f'c={c:g}: {v:+.2f}' for MM, c, v in pc_table if MM == M))
+    for cid, name in ((1, 'M1'), (6, 'M6'), (0, 'P ')):
+        print(f'     {name}: ' + ', '.join(f'c={c:g}: {v:+.2f}' for MM, c, v in pc_table if MM == cid))
 
     # A4. Exact bound for the circuit: any g >= 0 gives ||T z|| <= ||z||, hence R <= R_0
     from simulation import Frame
@@ -303,7 +335,6 @@ def main(smoke=False):
         C = A0 * p_min ** abs(beta)
         for M in M_VALUES:
             out[f'll_theta_b{abs(beta):.2f}_M{M}'] = p_line * (1 - p_line) * normalized_magnitude(C * p_line ** beta, M) ** 2
-            out[f'll_pc_b{abs(beta):.2f}_M{M}'] = p_critical(C, beta, M)
     out['ll_p'] = p_line
     # Check: a labeled-line circuit (diagonal T) at h_i = C p_i^beta / A0 has variance exactly theta_i
     pl = P['A'] / P['A'].sum()
@@ -330,19 +361,21 @@ def main(smoke=False):
         C = A0 * pg_min ** abs(beta)
         for j, e in enumerate(ENVIRONMENTS):
             A_t = C * Pg[e] ** beta
-            g, err_c = fit_circuit(W, Zg, A_t)
+            g, err_c, zmin = min((fit_circuit_valid(W, Zg, A_t, g0=g0) for g0 in CIRCUIT_STARTS),
+                                 key=lambda f: f[1])   # best of several starts (local optima)
             T_sym, err_s = fit_symmetric(Zg, A_t)
             err_p = fit_suppressive(Zg, A_t, SEED + j)
             zprime = circuit_T(W, g) @ Zg
             ev = np.linalg.eigvalsh(T_sym)
             rep_rows.append((beta, j, A_t.max() / A_t.min(), err_s, err_p, err_c, ev.min(), ev.max(),
-                             zprime.min(), int(np.sum(g > 1e-6))))
+                             zmin, int(np.sum(g > 1e-6)), g.max()))
             if beta == BETA_MAIN:
                 out[f'fit_A_target_{e}'] = A_t
                 out[f'fit_A_circuit_{e}'] = np.linalg.norm(zprime, axis=0)
+                out[f'fit_g_{e}'] = g
             print(f'   beta {beta} env {e}: A range {A_t.max() / A_t.min():.1f}x | rms log error: any symmetric T '
-                  f'{err_s:.4f} (eig {ev.min():.1f}..{ev.max():.1f}), 0<T<=I {err_p:.4f}, circuit g>=0 {err_c:.4f} '
-                  f"({rep_rows[-1][-1]} gains > 0; min z' {zprime.min():+.3f})")
+                  f'{err_s:.4f} (eig {ev.min():.1f}..{ev.max():.1f}), 0<T<=I {err_p:.4f} [both: z\' unconstrained]; '
+                  f"circuit g>=0 with z' >= 0 {err_c:.4f} (min z' {zmin:+.1e}, {rep_rows[-1][-2]} gains > 0, max g {g.max():.1f})")
     out['rep_table'] = np.array(rep_rows)
     out['grid'] = grid
 
@@ -366,6 +399,20 @@ def main(smoke=False):
         print(f'   targets env {e}: theta range {th.min():.2e}..{th.max():.2e}; '
               f'ratio to uniform-environment targets {np.min(th / theta_u0):.2f}..{np.max(th / theta_u0):.2f}; '
               f'log-correlation with them {r:.3f}')
+        # Self-consistent targets: the marginal variances of the best valid circuit state g*, which make
+        # g* an equilibrium of Eq. dg for its active gains (pinned gains: any theta_j >= Var_j).
+        g_star = out[f'fit_g_{e}']
+        zp_star = circuit_T(W, g_star) @ Zg
+        y_star = np.maximum(zp_star / np.sqrt(SIGMA ** 2 + np.sum(zp_star ** 2, axis=0)), 0.0)
+        c = W.T @ y_star
+        th_sc = ((c - (c @ w)[:, None]) ** 2) @ w
+        out[f'theta_sc_{e}'] = th_sc
+        out[f'active_{e}'] = g_star > 1e-6
+        act = g_star > 1e-6
+        print(f'      self-consistent targets at the best valid circuit state: ratio to uniform-environment targets '
+              f'{np.min(th_sc / theta_u0):.2f}..{np.max(th_sc / theta_u0):.2f} (active gains: '
+              f'{np.min((th_sc / theta_u0)[act]):.2f}..{np.max((th_sc / theta_u0)[act]):.2f}); log-correlation with '
+              f'the idealized targets {np.corrcoef(np.log(th_sc), np.log(th))[0, 1]:.3f}')
     # orientation of each frame vector: stimulus maximizing (w_i . n(s))^2
     n_dir = Zg / np.linalg.norm(Zg, axis=0)
     out['frame_orientation'] = grid[np.argmax((W.T @ n_dir) ** 2, axis=1)]
@@ -391,10 +438,11 @@ def main(smoke=False):
         normative_rule='A(s) = ||z\'(s)|| = C p(s)^beta, C = A0 * p_min^|beta| (rarest probe unadapted)',
         betas=list(BETAS), fit_betas=list(fit_betas), fit_ranges=FIT_RANGES.tolist(), contrasts=list(CONTRASTS),
         environments=ENVIRONMENTS, grid_per_neuron=GRID_PER_NEURON,
+        cases=[dict(label=l, M=m, B_over_A0sq=b) for l, m, b in CASES],
         rep_columns=['beta', 'env_index', 'A_dynamic_range', 'rms_log_err_symmetric_T', 'rms_log_err_suppressive_T',
-                     'rms_log_err_circuit', 'eig_min_symmetric_T', 'eig_max_symmetric_T', 'min_zprime_circuit',
-                     'n_gains_positive'],
-        pc_columns=['M', 'contrast', 'log10(p_c/p_min) at beta=-0.31'],
+                     'rms_log_err_circuit_valid', 'eig_min_symmetric_T', 'eig_max_symmetric_T',
+                     'min_zprime_circuit_valid', 'n_gains_positive', 'max_gain'],
+        pc_columns=['case (1: M1, 6: M6, 0: protocol P)', 'contrast', 'log10(p_c/p_min) at beta=-0.31'],
         fits_columns=['fit_range', 'beta', 'R2', 'n_points'],
         verification=ver)
     with open(os.path.join(RESULTS_DIR, 'params.json'), 'w') as f:
