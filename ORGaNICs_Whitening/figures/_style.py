@@ -36,6 +36,7 @@ COLORS = dict(
     env_B='#D55E00',        # environment B (90 deg, kappa 3)
     env_C='#E69F00',        # environment C (150 deg, kappa 1.5)
     before_norm='#7F7F7F',  # normative power law before normalization
+    protocol_P='#D55E00',   # power_law.py protocol: adapt small, probe large
 )
 
 

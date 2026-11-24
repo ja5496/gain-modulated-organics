@@ -11,7 +11,9 @@ b  Universal local exponent after normalization, beta_eff / beta = 1 / (1 + (p_c
 c, d  Power-law test of the manuscript's environments (pairs A/B, A/C, B/C, probes at the 13 neuron
    preferences) for M = 1 and M = 6: grey, before normalization (exactly on slope beta); coloured,
    after. Lines: no-intercept fits within |x| <= 1 (dotted) and over all points (solid).
-e  R^2 of the fit after normalization vs fit range.
+   Orange: power_law.py's protocol (adapt with small stimuli, probe with large ones), where the
+   unadapted surround adds a constant 5 A_0^2 to the pool and the power law survives.
+e  R^2 of the fit after normalization vs fit range (same three cases).
 f  Decades of the rare end over which the power law is bent, log10(p_c / p_min), vs contrast; the
    band is the span of the probe probabilities (2.25 decades).
 
@@ -29,7 +31,8 @@ RESULTS = os.path.join(REPO_ROOT, 'results', 'power_law_normalization')
 SIGMA = 0.15
 BETA = -0.31
 KEY = 'b0.31'
-M_COLORS = {1: COLORS['small_stimulus'], 6: COLORS['large_stimulus']}
+M_COLORS = {1: COLORS['small_stimulus'], 6: COLORS['large_stimulus'], 0: COLORS['protocol_P']}
+A0_SQ_SURROUND = 5.0   # case P: unadapted surround adds 5 A_0^2 to the pool
 PAIRS = [('A', 'B', 'o'), ('A', 'C', 's'), ('B', 'C', '^')]
 N_PER_PAIR = 13
 
@@ -81,6 +84,9 @@ def draw(d):
         if p[0] <= pc <= p[-1]:
             Ac = C * pc ** BETA
             ax_a.plot(pc, Ac / np.sqrt(SIGMA ** 2 + M * Ac ** 2), 'o', ms=3, color=M_COLORS[M], mec='white', mew=0.5)
+    A0 = float(d['A0'])
+    R_P = A / np.sqrt(SIGMA ** 2 + A0_SQ_SURROUND * A0 ** 2 + A ** 2)
+    ax_a.loglog(p, R_P, color=M_COLORS[0], lw=1.0, label='After, adapt small / probe large')
     ax_a.axvspan(p_min, 0.95, color=COLORS['window'], lw=0, zorder=0)
     ax_a.set_xlabel('Stimulus probability density $p$ (rad$^{-1}$)')
     ax_a.set_ylabel('Population response magnitude')
@@ -104,29 +110,29 @@ def draw(d):
     scatter_panel(ax_d, d, 6)
 
     # e: R^2 vs fit range
-    for M in (1, 6):
-        f = d[f'fits_post_{KEY}_M{M}']
-        ax_e.plot(f[:, 0], f[:, 2], color=M_COLORS[M], lw=1.0, label=f'After, M = {M}')
+    for M, lab in ((1, 'After, M = 1'), (6, 'After, M = 6'), (0, 'After, adapt small / probe large')):
+        f = d[f'fits_post_{KEY}_' + ('P' if M == 0 else f'M{M}')]
+        ax_e.plot(f[:, 0], f[:, 2], color=M_COLORS[M], lw=1.0, label=lab)
     fpre = d[f'fits_pre_{KEY}_M1']
     ax_e.plot(fpre[:, 0], fpre[:, 2], color=COLORS['before_norm'], lw=1.0, ls=(0, (3, 1.5)), label='Before')
     ax_e.axvline(1, color=COLORS['reference'], lw=0.4)
     ax_e.set_xlabel(r'Fit range: $|\log_{10} p_X/p_Y| \leq X$')
     ax_e.set_ylabel('Power-law fit $R^2$')
     ax_e.set_ylim(0.85, 1.005)
-    ax_e.legend(loc='lower left')
+    ax_e.legend(loc='lower left', fontsize=5)
 
     # f: breakdown extent vs contrast
     t = d['pc_table']
     span = np.log10(0.95035 / p_min)
     ax_f.axhspan(0, span, color=COLORS['window'], lw=0, zorder=0)
-    for M in (1, 6):
+    for M, lab in ((1, 'M = 1'), (6, 'M = 6'), (0, 'adapt small / probe large')):
         r = t[t[:, 0] == M]
-        ax_f.semilogx(r[:, 1], r[:, 2], 'o-', ms=2.5, color=M_COLORS[M], lw=1.0, label=f'M = {M}')
+        ax_f.semilogx(r[:, 1], r[:, 2], 'o-', ms=2.5, color=M_COLORS[M], lw=1.0, label=lab)
     ax_f.axhline(0, color=COLORS['reference'], lw=0.4)
     ax_f.set_xlabel('Stimulus contrast')
     ax_f.set_ylabel(r'Bent range at the rare end, $\log_{10}(p_c/p_\min)$')
     ax_f.text(0.03, 0.97, 'band: probe probability span', transform=ax_f.transAxes, va='top', fontsize=5)
-    ax_f.legend(loc='lower right')
+    ax_f.legend(loc='lower right', fontsize=5)
 
     panel_letters(axes.ravel(), x=-0.22)
     return fig
