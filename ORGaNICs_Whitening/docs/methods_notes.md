@@ -202,3 +202,108 @@ still rising 6–8 % over the last 0.84 s).
 - Caveat: in a saturated-normalization N = 2 test, all gains collapsed to 0 even though the target
   was achievable, because raising a gain raised the variance there; the gain rule can fail to find
   feasible targets in that regime.
+
+## Power law under first-order equalization (analytic)
+
+Script: `analysis/power_law_equalization.py`. Figure: `figures/fig_power_law_equalization.py`.
+Derivation and full results: `docs/power_law_equalization.md`. Outputs:
+`results/power_law_equalization/` (`power_law_equalization.npz`, `params.json` with git commit,
+seeds and date).
+
+### Equations
+
+Adaptation rule (first-order equalization): the frame is the identity, $\boldsymbol{W}_{yv} =
+\boldsymbol{I}$ ($K = N$), and Eq. dg is replaced by
+
+$$
+\tau_g\frac{dg_n}{dt} = \lfloor y_n\rfloor^a - \theta, \qquad g_n \leftarrow \max(g_n, 0),
+$$
+
+with $a = 1$ (the rate $\sqrt{y^+}$) or $a = 2$ (the rate $y^+$). With gains frozen, Eqs. z_prime and
+y_steady with an all-ones normalization pool over $M$ identically driven receptive fields give
+
+$$
+y_n(s) = \frac{h_n z_n(s)}{\sqrt{\sigma^2 + M\sum_m h_m^2 z_m(s)^2}}, \qquad h_n = \frac{1}{1+g_n}.
+$$
+
+The adapted gains are the equilibrium of the averaged gain dynamics (KKT conditions of the clamp):
+$\mathbb{E}_p[\lfloor y_n\rfloor^a] = \theta$ if $g_n > 0$, and $\le \theta$ if $g_n = 0$. Exact
+consequences, with $\tilde p_n = \mathbb{E}_p[(y_n(s)/y_n(\phi_n))^a]$:
+
+$$
+\lfloor y_n(\phi_n)\rfloor^a = \theta/\tilde p_n \quad (g_n > 0), \qquad
+R(s_i) = \min\!\big(\theta/p_i,\ (z/\sqrt{\sigma^2+Mz^2})^a\big) \ \text{(labeled lines)}.
+$$
+
+Weak-bias exponent of orientation harmonic $m$ of $\log p$, for response magnitude
+$R_b = \|\lfloor y\rfloor^b\|_2$:
+
+$$
+\beta_m = -\frac{b}{a}\,\frac{k_m^{(a)}\big(w_m^{(2b)} - \rho\,w_m^{(2)}\big)}{1 - \rho\,k_m^{(a)} w_m^{(2)}},
+\qquad \rho = \left(\frac{\theta}{\theta_\text{sat}}\right)^{2/a},
+$$
+
+where $k_m^{(\gamma)}, w_m^{(\gamma)}$ are normalized harmonics of the drive profile raised to $\gamma$,
+and $\theta_\text{sat} = \langle z^a\rangle/(M\sum_m z_m^2)^{a/2}$.
+
+### Parameters
+
+| Symbol | Value | Meaning |
+|---|---|---|
+| $N$ | 13 | principal neurons per receptive field |
+| $\sigma$ | 0.15 | semi-saturation constant |
+| $w$ | 0.75 rad (swept 0.02–1.0) | s.d. of the Gaussian drive profile |
+| contrast | 0.8 | adaptation and probe contrast |
+| $M$ | 0, 1, 6 | stimulus-carrying RFs in the pool (control, small, large stimulus) |
+| $a$, $b$ | 1, 2 | equalized rate $\lfloor y\rfloor^a$; measured magnitude $\|\lfloor y\rfloor^b\|_2$ |
+| $\theta$ | $(0.02$–$0.98)\,m_0$ | target rate; $m_0$ = unadapted mean rate in the uniform environment |
+| environments | von Mises (folded mod $\pi$): A 30°, $\kappa=6$; B 90°, $\kappa=3$; C 150°, $\kappa=1.5$ | as `analysis/power_law.py` |
+| probes | 13 neuron preferences | as `analysis/power_law.py` |
+| fit | no intercept, pooled pairs A/B, A/C, B/C; $\lvert\log_{10}p_X/p_Y\rvert \le 1$ and full range | as `analysis/power_law.py` |
+
+### Numerical method and tolerances
+
+- **Expectations over $p$:** a uniform grid of 520 orientations (40 per neuron spacing). Doubling
+  the grid changes $\beta$ by $10^{-6}$.
+- **Equalized gains:** fixed-point iteration $h \leftarrow \min(1, h(\theta/\mathbb{E}_p[r])^{1/a})$
+  to $|\Delta\log h| < 10^{-13}$, whose fixed points are exactly the KKT conditions. Cross-checked
+  against the averaged gain ODE (forward Euler + clamp).
+- **Weak-bias exponent:** finite differences at $\varepsilon = 10^{-3}$, compared with the exact
+  discrete first-order operator and the closed form above.
+- **Verification simulations:**
+  - Quasi-static stochastic adaptation: one stimulus per 30 ms, fast variables at their fixed point,
+    forward Euler for $g$ followed by the clamp, $\tau_g$ = 0.5 s and 2 s, 60000 presentations, seed
+    20261124.
+  - Full circuit: `V1Dynamics_Surround` with $\boldsymbol{W}_{yv} = \boldsymbol{I}$ and the
+    first-order rule (`supplementary/alternative_rules.GainRuleDynamics`), fixed-step RK4, dt = 0.1 ms,
+    3 s per environment from the analytic gains, seed 20261125.
+
+### Verification
+
+- **Exact results:** labeled-line formula and $\theta/\tilde p$ identity to $\le 2\times10^{-13}$;
+  KKT residuals $\le 2\times10^{-13}$.
+- **Weak-bias theory:** matches numerics to $6\times10^{-8}$ (matrix form) and $2.5\times10^{-4}$
+  (closed form).
+- **Gain dynamics:** the averaged gain ODE converges to the solver's gains from $g = 0$ and from
+  random initial gains (error $2\times10^{-9}$). Jacobian eigenvalues on the free gains are negative.
+- **Stochastic adaptation:** mean gains within 0.7% ($\tau_g$ = 0.5 s) and 2.6% (2 s) of the
+  equilibrium; gain s.d. 1.3–2.2%; $g \ge 0$ at every step.
+- **Full circuit:** time-averaged rates within +0.9% to +1.9% of $\theta$. The excess is a transient
+  of the 30-ms presentations; correcting for it changes $\beta$ by 0.001.
+- **Not applicable:** the covariance-specific checks.
+
+### Results (for the Results text)
+
+- Equalization makes every unpinned neuron's preferred response exactly $\theta/\tilde p$, a power
+  law with exponent $-1$ in the tuning-weighted probability.
+- In $p$ itself:
+  - Labeled lines: an exact power law with $\beta = -1$, clipped where the gain clamp pins.
+  - Model tuning ($w = 0.75$ rad), $|\log_{10}p_X/p_Y| \le 1$:
+    - $\beta = -0.162$ ($R^2 = 0.941$) for $a = b = 1$.
+    - $\beta = -0.329$ ($R^2 = 0.928$) for $a = b = 2$.
+    - Both at $\theta = 0.3\,m_0$ and $M = 1$.
+  - $|\beta|$ decreases as $\theta \to m_0$ via normalization saturation.
+- Breakdown over the full range comes from tuning smoothing, normalization saturation, and the gain
+  clamp. The clamp is the sharpest of the three and occurs earlier without stimulus-dependent
+  normalization.
+- The manuscript's experimentally reported range is $\beta \in [-0.4, -0.15]$ [CITATION NEEDED].
