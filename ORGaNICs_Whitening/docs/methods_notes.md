@@ -313,3 +313,82 @@ and $\theta_\text{sat} = \langle z^a\rangle/(M\sum_m z_m^2)^{a/2}$.
   clamp. The clamp is the sharpest of the three and occurs earlier without stimulus-dependent
   normalization.
 - The manuscript's experimentally reported range is $\beta \in [-0.4, -0.15]$ [CITATION NEEDED].
+
+## Normalization and the power law: normative rule before and after normalization
+
+Script: `analysis/power_law_normalization.py`. Figures: `figures/fig_power_law_normalization.py`,
+`figures/fig_power_law_targets.py`. Derivation, numbers and draft manuscript text:
+`docs/power_law_normalization.md`. Outputs: `results/power_law_normalization/`
+(`power_law_normalization.npz`, `params.json` with git commit, seed and date).
+
+### Equations
+
+**Lemma.** With the all-ones normalization pool and $M$ identically driven receptive fields,
+Eq. y_steady gives, for any adapted drive $\boldsymbol z' \ge 0$,
+
+$$
+R \equiv \|\boldsymbol y_\text{cRF}\| = \frac{A}{\sqrt{\sigma^2 + M A^2}}, \qquad A = \|\boldsymbol z'_\text{cRF}\|.
+$$
+
+**Normative rule.** $A(s) = C\,p(s)^\beta$, with $C = A_0\,p_\text{min}^{|\beta|}$ so that the
+rarest probe is unadapted. Then
+
+$$
+\log_{10}\frac{R_X}{R_Y} = \beta x - \tfrac12\log_{10}\frac{1 + (p_c/p_X)^{2|\beta|}}{1 + (p_c/p_Y)^{2|\beta|}},
+\qquad \beta_\text{eff} = \frac{\beta}{1 + (p_c/p)^{2|\beta|}},
+\qquad p_c = \Big(\frac{C\sqrt M}{\sigma}\Big)^{1/|\beta|}.
+$$
+
+**Circuit bound.** For $g \ge 0$, $\|(\boldsymbol I + \boldsymbol W_{yv}\boldsymbol D(\boldsymbol g)\boldsymbol W_{yv}^\top)^{-1}\boldsymbol z\| \le \|\boldsymbol z\|$,
+hence $R \le R_0 < 1/\sqrt M$.
+
+**Variance targets that hold the normative state.**
+- Labeled lines: $\theta_i = p_i(1-p_i)R_i^2$.
+- Broad tuning: $\theta_i = \mathrm{Var}_p[\boldsymbol w_i^\top R(s)\,\boldsymbol z(s)/\|\boldsymbol z(s)\|]$.
+
+### Parameters
+
+| Symbol | Value | Meaning |
+|---|---|---|
+| $\sigma$ | 0.15 | semi-saturation constant |
+| $A_0$ | 0.327 | unadapted drive magnitude at contrast 0.8 |
+| $\beta$ | −0.15, −0.31, −0.4 (fits also −0.5) | normative exponent |
+| $M$ | 1, 6 | receptive fields covered (small, large stimulus) |
+| contrast | 0.1–1.0 | for the breakdown scale |
+| frame | `N13_mercedes_K182` | $K = 182$ |
+| environments, probes, fit | as `analysis/power_law.py` | von Mises A/B/C; 13 probes; no-intercept pooled fit |
+
+### Numerical method
+
+- **Part A:** closed forms, checked against the model's offline fixed point.
+- **Part B fits:**
+  - $\ln A$ least squares on 104 orientations.
+  - Circuit gains: L-BFGS-B with bounds $g \ge 0$ and an analytic gradient.
+  - Symmetric $T$: unconstrained L-BFGS.
+  - Suppression-only $T = (\boldsymbol I + \boldsymbol L\boldsymbol L^\top)^{-1}$: 3 random starts, seed 20261126.
+  - $\boldsymbol z' \ge 0$ is not imposed, so the fit errors are lower bounds.
+- BLAS is limited to 2 threads.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| Lemma vs the offline fixed point | $3\times10^{-16}$ |
+| Closed-form ratio | $2\times10^{-16}$ |
+| Local exponent | $7\times10^{-6}$ (finite-difference error) |
+| Circuit bound (200 random $g \ge 0$) | max $\|Tz\|/\|z\|$ = 0.98 |
+| Labeled-line targets | $2\times10^{-16}$ |
+| Target formula | $5\times10^{-13}$ |
+
+### Results (for the Results text)
+
+- An exact normative power law with $\beta = -0.31$ becomes, after normalization:
+  - small stimuli: $\beta = -0.21$ ($R^2 = 0.99$) within one decade and $-0.17$ ($R^2 = 0.96$) over the full range
+  - large stimuli: $-0.09$ ($R^2 = 0.97$) and $-0.06$ ($R^2 = 0.90$)
+- The bent range at the rare end, $\log_{10}(\sqrt M A_0/\sigma)/|\beta|$ decades, grows with
+  contrast and stimulus size.
+- In the circuit, the normative state is reachable exactly only for labeled lines, and only with
+  environment-dependent targets.
+- With broad tuning, suppression-only adaptation cannot produce the normative profile in the
+  narrow environment (rms error 0.11 in $\ln A$).
+- The experimentally reported exponent range is $[-0.4, -0.15]$ [CITATION NEEDED].
