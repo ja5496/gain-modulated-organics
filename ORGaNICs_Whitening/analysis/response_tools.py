@@ -179,6 +179,47 @@ def settled_surround_msg(dyn, stimulus, n_steps):
     return dyn._surround_msg(dyn.last_state)
 
 
+def noisy_c_history(dyn, y_hist, eta_bins, rf_set=0):
+    '''c = W_yv^T sqrt(y+)_hat that the gain pathway read during a run_simulation call (Eq. noise),
+    reconstructed from its rectified y_hist (N_TOT, n_steps) and the eta of every bin it drew
+    (n_bins, N_TOT), for RF set rf_set (0 = cRF, 1 = representative surround set). Uses the
+    end-of-step y rather than the RK4 substep states. Returns (K, n_steps).'''
+    n_steps = y_hist.shape[1]
+    eta = np.repeat(np.asarray(eta_bins), dyn.noise_bin_steps, axis=0)[:n_steps].T
+    sl = slice(rf_set * dyn.N_RF, (rf_set + 1) * dyn.N_RF)
+    _, sqrt_y_plus_hat = dyn.noisy_output(y_hist[sl], eta[sl])
+    return dyn.frame.W.T @ sqrt_y_plus_hat
+
+
+def noise_theta_offset(dyn, stim_gen, contrast=0.8, region='adapt CRF only', n_angles=13,
+                       settle_ms=100.0, measure_ms=400.0):
+    '''
+    Noise contribution to the marginal variance of c along every frame direction under the
+    reference uniform ensemble, unadapted (g = 0): (K,). For each of n_angles evenly spaced
+    orientations the grating is held for settle_ms + measure_ms with the gains at 0; with the
+    stimulus constant, the variance over time of the noisy c (cRF) in the measurement window is
+    all noise. The offset is its average over orientations, i.e. what the noise adds to
+    theta_t = diag(W^T Sigma_target W) when Sigma_target is the response covariance under that
+    ensemble. The defaults match the target files (data/target_covs: one RF, contrast 0.8).
+    Requires dyn.noise_kind != 'none'; advances dyn's noise generator.
+    '''
+    assert dyn.noise_kind != 'none', "set_noise first: without noise the offset is 0"
+    n_settle, n_measure = to_steps(settle_ms, dyn.dt), to_steps(measure_ms, dyn.dt)
+    tau_g = dyn.tau_g
+    dyn.tau_g = np.inf    # gains stay at their initial 0
+    var_c = []
+    try:
+        for theta in np.linspace(0, np.pi, n_angles, endpoint=False):
+            z = stim_gen.oriented_drive(theta, contrast, region)
+            n0 = len(dyn.noise_eta_hist)
+            y_hist = dyn.run_simulation(np.broadcast_to(z[:, None], (z.size, n_settle + n_measure)))[0]
+            c = noisy_c_history(dyn, y_hist, dyn.noise_eta_hist[n0:], rf_set=0)
+            var_c.append(c[:, n_settle:].var(axis=1))
+    finally:
+        dyn.tau_g = tau_g
+    return np.mean(var_c, axis=0)
+
+
 def to_steps(duration, dt, name='duration'):
     '''A duration in time units (ms) as a number of dt timesteps; it must be a whole number (>= 1).'''
     n = int(round(duration / dt))
