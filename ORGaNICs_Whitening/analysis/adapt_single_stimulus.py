@@ -59,7 +59,7 @@ ADAPTOR_THETA        = np.pi / 2   # radians: midway between neurons 6 (83.08 de
 # exact). If False, they use the closed-form fixed point (get_response_offline - fast).
 online = False
 
-# Output noise on the principal cells (simulation.V1Dynamics_Surround.set_noise). None is the
+# Noise on the principal cells (simulation.V1Dynamics_Surround.set_noise). None is the
 # noise-free model. Otherwise dict(kind='rate' | 'sqrt_rate', rho=..., bin_ms=1.0, seed=0,
 # rescale_theta=True, loc='output' | 'membrane'), see configure_noise. Probes stay noise-free fixed points either way.
 NOISE = None
@@ -104,7 +104,7 @@ def noise_reference_signal(dyn, stim_gen, kind):
 
 def configure_noise(dyn, stim_gen, noise):
     '''
-    Turns on output noise (noise: see NOISE) after theta_t is calibrated. Fano factor
+    Turns on noise (noise: see NOISE; loc 'output' or 'membrane') after theta_t is calibrated. Fano factor
     F = rho^2 * s_ref (noise_reference_signal), so rho is the noise s.d. / mean of the most
     strongly driven cRF neuron per bin. If rescale_theta, adds the noise variance of c under the
     reference ensemble (response_tools.noise_theta_offset) to theta_t, so that the target is

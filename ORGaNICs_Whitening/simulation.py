@@ -230,8 +230,8 @@ class V1Dynamics_Surround:
         # already held constant across k1..k4.
         self.set_surround_delay(surround_delay)
 
-        # Output noise on the principal cells (opt-in, see set_noise). Off by default: every
-        # downstream term then reads y+ and sqrt(y+) exactly as before.
+        # Noise on the principal cells, on their output or as a membrane current (opt-in, see
+        # set_noise). Off by default: the model is then exactly the noise-free one.
         self.set_noise('none')
 
         # State-vector layout offsets - single source of truth (also used by unpack_state, so
@@ -284,9 +284,13 @@ class V1Dynamics_Surround:
         delay buffer restarts with every call). Call again to reset it. bin_ms must be a whole
         number of dt steps.
 
-        Strong noise can break the normalization circuit: E[s_hat^2] exceeds s^2, so the pool and u
-        grow, and once u+ >= 1 Eq. da has no fixed point and a diverges. run_simulation raises
-        FloatingPointError if the state stops being finite under noise.
+        Strong noise can break the normalization circuit: it inflates the pool (for loc='output',
+        E[s_hat^2] exceeds s^2; for loc='membrane', fluctuations of y do the same), u grows, and
+        once u+ >= 1 Eq. da has no fixed point and a diverges. This happens most easily during the
+        start-up transient from a zero state, when a+ ~ 0 and the leak of y is weak.
+        run_simulation raises FloatingPointError if the state stops being finite under noise.
+        For kind='rate' with loc='membrane', eta has the units of y+ but enters Eq. dy, whose
+        terms have the units of y, so rho is not comparable across kinds there.
         '''
         assert kind in ('none', 'rate', 'sqrt_rate'), f"unknown noise kind {kind!r}"
         assert loc in ('output', 'membrane'), f"unknown noise loc {loc!r}"
