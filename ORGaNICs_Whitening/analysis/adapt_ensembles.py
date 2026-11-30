@@ -16,18 +16,17 @@ Methodology:
    contribution to the cRF's normalization pool arrives SURROUND_DELAY ms late (as in
    Kohn_distinct_plots.py); until it does, the cRF sees the surround's settled contribution under
    a flat, non-adapting stimulus.
-2. Tuning curves are recorded during each run: over its 2nd half, the response to every
-   presentation is read at the presentation's last timestep and averaged per orientation. Each
-   cRF tuning curve is fit with a Gaussian on the orientation circle; tuning shifts and the
-   tuning-curve figure use the fits.
+2. Tuning curves are offline: the closed-form fixed point (get_response_offline) with each run's
+   final gains frozen, probed on a 0.5 deg orientation grid. Tuning shifts compare each cRF
+   neuron's preferred orientation (Gaussian fit on the orientation circle) after biased vs.
+   uniform adaptation.
 3. 1st- and 2nd-order equalization use the cRF responses actually produced during biased
    adaptation (mean firing rates and covariance), read at each presentation's last timestep like
    the tuning curves, over consecutive STATS_WINDOW-ms windows of the run. The input covariance uses the smallest stimulus set with exactly the ensemble's
    distribution (minimal_ensemble).
 4. Figures: a subset of g_cRF vs time; stimulus covariance vs gain-implied factorizations;
-   ensemble histograms + biased-adapted tuning curves (in-stream fits, and offline fixed-point
-   responses to a fine orientation grid with each run's final gains frozen); input covariance,
-   tuning repulsion and 1st/2nd-order equalization vs time.
+   ensemble histograms + biased-adapted offline tuning curves; input covariance, tuning repulsion
+   (offline) and 1st/2nd-order equalization vs time.
 '''
 
 import os
@@ -404,54 +403,24 @@ if __name__ == "__main__":
                        fontsize=14, fontweight='bold')
     fig_fact.tight_layout()
 
-    # ==========================================================================
-    # In-stream tuning curves. Each snapshot is the biased-adaptation state at one time step, and
-    # the tuning-repulsion panel of the time-course figure loops over them. To add
-    # time points, append snapshots of other windows of the biased run, e.g.
-    # snapshot(t, biased['y_hist'], biased['centers'], window=(t - 2000, t), label=...).
-    # Every cRF tuning curve (firing rate) is fit with gaussian_tuning; the tuning shifts and the
-    # tuning-curve figure use the fits.
-    # ==========================================================================
-    print("Recording in-stream tuning curves...")
-
-    def snapshot(t, y_hist, centers, window=None, label=''):
-        rate, y, counts = tuning_curves(y_hist, centers, n_angles, window)
-        print(f"  {label} (t={t}): {counts.sum()} presentations, {counts.min()}-{counts.max()} per orientation")
-        fits = np.array([fit_gaussian_tuning(tc, stim_deg) for tc in rate[CRF_SLICE]])   # (N_RF, 4)
-        return dict(t=t, rate=rate, y=y, fits=fits)
-
     uniform = SIM_HISTORY[UNIFORM_COND]
     biased  = SIM_HISTORY[BIASED_COND]
     n_steps = biased['y_hist'].shape[1]
-    uniform_ref = snapshot(n_steps, uniform['y_hist'], uniform['centers'], label='uniform-adapted')
-    snapshots = [
-        snapshot(n_steps, biased['y_hist'], biased['centers'], label='adapted'),  # presentation ends, 2nd half
-    ]
 
     # ==========================================================================
-    # Ensemble histograms and biased-adapted cRF tuning curves (Gaussian fits), normalized to the
-    # uniform-adapted fits' peaks. All orientation axes are relative to the adaptor.
+    # Ensemble histograms and biased-adapted offline cRF tuning curves, each normalized to the
+    # neuron's own uniform-adapted offline peak. All orientation axes are relative to the adaptor.
     # ==========================================================================
     print("Plotting ensemble histograms and tuning curves...")
     N_BINS = N_RF
     uni_angles_deg  = np.degrees(uniform['centers'])   # stimulus centers actually shown during each run
     bias_angles_deg = np.degrees(biased['centers'])
 
-    # Fits evaluated on a fine grid of orientations relative to the adaptor
-    x_axis = np.linspace(-90, 90, 361)
-    def fitted_curves(fits):
-        return np.array([gaussian_tuning(x_axis + adaptor_deg, *p) for p in fits])   # (N_RF, len(x_axis))
-
-    binned_uniform = bin_by_preference(fitted_curves(uniform_ref['fits']), tunings.theta)
-    binned_crf     = bin_by_preference(fitted_curves(snapshots[-1]['fits']), tunings.theta)
-
-    # Each neuron's biased-adapted curve as a fraction of ITS OWN uniform-adapted peak.
-    peak_uniform = np.max(binned_uniform, axis=1, keepdims=True)
-    norm_crf     = binned_crf / (peak_uniform + 1e-12)
+    x_axis = np.linspace(-90, 90, 361)   # orientations relative to the adaptor (0.5 deg spacing)
 
     # Offline tuning curves: closed-form fixed point (get_response_offline) with each run's final
     # gains frozen, probed at every orientation of x_axis (0.5 deg spacing). Probes are routed and
-    # scaled like that condition's ensemble, as the in-stream presentations were.
+    # scaled like that condition's ensemble.
     def offline_tuning(cond):
         g_cRF, g_surround = final_gains[cond][:2]
         probes = np.stack([stim_gen.oriented_drive(theta, PROBE_CONTRAST, ADAPT_LOCATION_FOR_COND[cond])
@@ -459,8 +428,10 @@ if __name__ == "__main__":
         M = offline_gain_operator(dyn, g_cRF, g_surround)
         return get_response_offline(dyn, probes, M)[CRF_SLICE]   # firing rates, (N_RF, len(x_axis))
 
-    binned_offline_uniform = bin_by_preference(offline_tuning(UNIFORM_COND), tunings.theta)
-    binned_offline_crf     = bin_by_preference(offline_tuning(BIASED_COND), tunings.theta)
+    offline_uniform = offline_tuning(UNIFORM_COND)   # (N_RF, len(x_axis)), cRF neurons in order
+    offline_biased  = offline_tuning(BIASED_COND)
+    binned_offline_uniform = bin_by_preference(offline_uniform, tunings.theta)
+    binned_offline_crf     = bin_by_preference(offline_biased, tunings.theta)
     norm_offline_crf = binned_offline_crf / (np.max(binned_offline_uniform, axis=1, keepdims=True) + 1e-12)
 
     # num_angles == N_RF is odd and the adaptor is one of the presented angles, so the relative
@@ -473,8 +444,8 @@ if __name__ == "__main__":
 
     blue_colors = plt.cm.Blues(np.linspace(0.2, 1.0, N_BINS))
 
-    fig_tc, axes_tc = plt.subplots(1, 4, figsize=(17.3, 3.75))
-    ax_uni_hist, ax_bias_hist, ax_tc_bias, ax_tc_offline = axes_tc
+    fig_tc, axes_tc = plt.subplots(1, 3, figsize=(13, 3.75))
+    ax_uni_hist, ax_bias_hist, ax_tc_offline = axes_tc
 
     ax_uni_hist.hist(uni_angles_rel, bins=bins_hist, weights=weights_uni, color='black', rwidth=0.9)
     ax_bias_hist.hist(bias_angles_rel, bins=bins_hist, weights=weights_bias, color='black', rwidth=0.9)
@@ -486,16 +457,10 @@ if __name__ == "__main__":
         ax.spines['left'].set_visible(False)
 
     for i in range(N_BINS):
-        ax_tc_bias.plot(x_axis, norm_crf[i], color=blue_colors[i], linewidth=2.0)
         ax_tc_offline.plot(x_axis, norm_offline_crf[i], color=blue_colors[i], linewidth=2.0)
-    ax_tc_bias.set_title("In-stream (fit)", fontsize=16)
-    ax_tc_offline.set_title("Offline (frozen gains)", fontsize=16)
-    # Shared y-scale so the in-stream and offline curves are directly comparable
-    ymin = min(ax.get_ylim()[0] for ax in (ax_tc_bias, ax_tc_offline))
-    ymax = max(ax.get_ylim()[1] for ax in (ax_tc_bias, ax_tc_offline))
-    for ax in (ax_tc_bias, ax_tc_offline):
-        ax.set_ylim(ymin - 0.05 * (ymax - ymin), ymax)
-        ax.set_yticks([0, 1])
+    ymin, ymax = ax_tc_offline.get_ylim()
+    ax_tc_offline.set_ylim(ymin - 0.05 * (ymax - ymin), ymax)
+    ax_tc_offline.set_yticks([0, 1])
 
     for ax in axes_tc:
         ax.set_xlim(-90, 90)
@@ -506,10 +471,9 @@ if __name__ == "__main__":
         ax.spines['right'].set_visible(False)
         ax.tick_params(axis='both', labelsize=16)
 
-    for ax in (ax_tc_bias, ax_tc_offline):
-        ax.spines['left'].set_linewidth(1.8)
-        ax.spines['bottom'].set_linewidth(1.8)
-        ax.tick_params(axis='both', width=1.8, length=5)
+    ax_tc_offline.spines['left'].set_linewidth(1.8)
+    ax_tc_offline.spines['bottom'].set_linewidth(1.8)
+    ax_tc_offline.tick_params(axis='both', width=1.8, length=5)
     fig_tc.tight_layout()
 
     # ==========================================================================
@@ -522,14 +486,21 @@ if __name__ == "__main__":
     ens_stimuli, _ = minimal_ensemble(BIASED_COND, n_angles)
     input_cov = np.cov(ens_stimuli[CRF_SLICE], bias=True)   # exact ensemble covariance (ddof=0)
 
-    # Tuning repulsion: shift of each neuron's fitted preference from its uniform-adapted fitted
-    # preference, wrapped to +-90 deg.
-    pref_uniform_deg = uniform_ref['fits'][:, 1]
+    # Tuning repulsion from the offline tuning curves: shift of each cRF neuron's preferred
+    # orientation (Gaussian fit on the orientation circle) after biased adaptation from its
+    # preference after uniform adaptation, wrapped to +-90 deg. The last x_axis point repeats the
+    # first orientation (+-90 deg), so it is left out of the fits.
+    fit_deg = (x_axis[:-1] + adaptor_deg) % 180
+
+    def offline_preferences_deg(curves):
+        return np.array([fit_gaussian_tuning(curve[:-1], fit_deg)[1] for curve in curves])
+
+    pref_uniform_deg = offline_preferences_deg(offline_uniform)
     pref_uniform_rel = (pref_uniform_deg - adaptor_deg + 90) % 180 - 90
     sort_shift = np.argsort(pref_uniform_rel)   # connect neighbours in preference order
-
-    def tuning_shift_deg(snap):
-        return (snap['fits'][:, 1] - pref_uniform_deg + 90) % 180 - 90
+    shift = (offline_preferences_deg(offline_biased) - pref_uniform_deg + 90) % 180 - 90
+    print("  offline tuning shifts (deg), neurons in preference order: "
+          + ", ".join(f"{v:+.2f}" for v in shift[sort_shift]))
 
     # One point per window [t - STATS_WINDOW_STEPS, t) of the biased run, plotted at t (timesteps).
     windows = [(t0, t0 + STATS_WINDOW_STEPS) for t0 in range(0, n_steps - STATS_WINDOW_STEPS + 1, STATS_WINDOW_STEPS)]
@@ -548,15 +519,9 @@ if __name__ == "__main__":
     ax_cov_in.set_ylabel("Neurons", fontsize=18)
     ax_cov_in.set_title("Input covariance", fontsize=16)
 
-    # Latest snapshot in navy; earlier ones (when added) in lighter blues.
-    shift_colors = list(plt.cm.Blues(np.linspace(0.35, 0.75, len(snapshots) - 1))) + ['navy']
-    for snap, color in zip(snapshots, shift_colors):
-        shift = tuning_shift_deg(snap)
-        ax_shift.plot(pref_uniform_rel[sort_shift], shift[sort_shift],
-                      color='lightblue', linestyle=':', linewidth=2.0, zorder=2)
-        ax_shift.scatter(pref_uniform_rel, shift, color=color, s=50, zorder=3, label=f"t = {snap['t']}")
-    if len(snapshots) > 1:
-        ax_shift.legend(fontsize=10, frameon=False)
+    ax_shift.plot(pref_uniform_rel[sort_shift], shift[sort_shift],
+                  color='lightblue', linestyle=':', linewidth=2.0, zorder=2)
+    ax_shift.scatter(pref_uniform_rel, shift, color='navy', s=50, zorder=3)
     ax_shift.set_xlim(-90, 90)
     ax_shift.set_xticks([-90, 0, 90])
     ax_shift.locator_params(axis='y', nbins=3)
