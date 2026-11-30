@@ -34,7 +34,7 @@ from scipy.special import i0
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from simulation import Frame, V1Dynamics_Surround
-from response_tools import get_response_offline, to_steps
+from response_tools import get_response_offline, to_steps, configure_noise, DEFAULT_NOISE
 
 # ---- Durations (ms, the units of the model's time constants) ----
 DT = 0.1                       # simulation time step
@@ -53,6 +53,11 @@ N_RF = 13                      # Number of primary neurons per receptive field
 N_SETS = 6                     # 1 classical RF (cRF) + 5 surround sets
 FRAME_PATH = os.path.join(REPO_ROOT, "data/frames/N13_mercedes_K182_Frame.csv")
 TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covariance_mid_c.csv")
+
+# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current c with
+# theta_t raised by 0.625 x the noise offset). None is the noise-free model.
+NOISE = DEFAULT_NOISE
+STIMULUS_SEED = 0               # seeds the random stimulus ensembles (np.random)
 ADAPT_LOC = 'adapt CRF only'   # no spatial cRF/surround distinction in these experiments
 ADAPT_CONTRAST = 1.0
 PROBE_CONTRAST = 0.8
@@ -356,6 +361,7 @@ def Dario_fig3(dyn, stim_gen):
 
 
 if __name__ == "__main__":
+    np.random.seed(STIMULUS_SEED)
 
     print("Initializing tunings, frame, stimulus generator, and dynamics...")
     tunings = V1Tunings(N=N_RF)
@@ -372,6 +378,8 @@ if __name__ == "__main__":
     print("Calibrating theta_t...")
     true_contrast = ADAPT_CONTRAST
     dyn.calibrate_theta_t(C_zz_uniform=dyn.uniform_target_covariance, uniform_target=True)
+    if NOISE is not None:
+        configure_noise(dyn, stim_gen, NOISE)
 
     Dario_fig1(dyn, stim_gen)
     #Dario_fig3(dyn, stim_gen)

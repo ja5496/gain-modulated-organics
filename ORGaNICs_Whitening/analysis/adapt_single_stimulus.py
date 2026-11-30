@@ -34,7 +34,7 @@ from simulation import Frame, V1Dynamics_Surround
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from response_tools import (offline_gain_operator, get_response_offline, get_response_online,
-                            curve_peak_deg, to_steps)
+                            curve_peak_deg, to_steps, configure_noise, DEFAULT_NOISE)
 
 # ---- Durations (ms, the units of the model's time constants) ----
 DT                   = 0.1         # simulation time step (in ms)
@@ -58,6 +58,11 @@ ADAPTOR_THETA        = np.pi / 2   # radians: midway between neurons 6 (83.08 de
 # If True, probes settle the full RK4 dynamics with gains frozen (get_response_online - slow,
 # exact). If False, they use the closed-form fixed point (get_response_offline - fast).
 online = False
+
+# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current c with
+# theta_t raised by 0.625 x the noise offset). None is the noise-free model. Probes stay
+# noise-free fixed points either way.
+NOISE = DEFAULT_NOISE
 
 N_CONTRASTS    = 20
 CRF_CONTRASTS  = np.logspace(-2, 0, N_CONTRASTS)
@@ -141,6 +146,8 @@ if __name__ == "__main__":
 
     print("Calibrating theta_t from the uniform target covariance...")
     dyn.calibrate_theta_t(C_zz_uniform=dyn.uniform_target_covariance, uniform_target=True)
+    if NOISE is not None:
+        configure_noise(dyn, stim_gen, NOISE)
 
     print("Running adaptation phase for each condition...")
     frozen_gains = {}

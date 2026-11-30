@@ -91,6 +91,20 @@ $$
 \boldsymbol{c} = \boldsymbol{W}_{yv}^\top \sqrt{\boldsymbol{y}^+}
 $$
 
+**Eq. noise** (code addition, not in the manuscript; transcription note 8). The adaptation interneurons receive Poisson spike-count noise from the principal cells. Time is split into bins of width $\Delta$. At the start $t_b$ of each bin, independently for every principal neuron $i$,
+
+$$
+n_i \sim \operatorname{Poisson}\!\left(\frac{\lfloor y_i(t_b)\rfloor}{F}\right), \qquad \eta_i = F\,n_i - \lfloor y_i(t_b)\rfloor ,
+$$
+
+so $\mathbb{E}[\eta_i] = 0$ and $\operatorname{Var}[\eta_i] = F\lfloor y_i(t_b)\rfloor$. $\boldsymbol{\eta}$ is held for the whole bin, and $\boldsymbol{c}$ in Eqs. dv, dg and dmu is replaced by
+
+$$
+\hat{\boldsymbol{c}} = \boldsymbol{W}_{yv}^\top \left\lfloor \sqrt{\boldsymbol{y}^+} + \boldsymbol{\eta} \right\rfloor .
+$$
+
+Eqs. dy, du and da (recurrent drive, normalization pool, leak) read the noise-free $\boldsymbol{y}$. The target is raised to include the noise: $\boldsymbol{\theta_t} = \operatorname{diag}(\boldsymbol{W}_{yv}^\top \boldsymbol{\Sigma}_{target} \boldsymbol{W}_{yv}) + \lambda\,\boldsymbol{\delta}$, where $\delta_k$ is the variance of $\hat c_k$ caused by the noise under the reference ensemble (single-RF gratings at contrast 0.8, uniform over orientation, $\boldsymbol{g} = 0$).
+
 ### Interpretation
 
 - **Normalization ($\boldsymbol{u}$, $\boldsymbol{a}$), from ORGaNICs [heeger_oscillatory_2019, heeger_recurrent_2020].** Eqs. du and da provide recurrent feedback that keeps the network almost always in a normalized state.
@@ -216,5 +230,6 @@ These are differences from the manuscript text, or things it leaves unstated.
 3. **Symbol $N$ is overloaded.** It is both the number of principal neurons and the normalization matrix $\boldsymbol{N}$. In fixed-point formulas, $\boldsymbol{N}\boldsymbol{z'}^2$ means the matrix applied to the element-wise square.
 4. **Missing cross-references.** The manuscript refers to a standard normalization fixed point ("Equation norm_fixed", with $n = 2$) and a covariance-ellipse figure ("fig:cov_ellipse"). Neither is in the pasted section, so neither is reproduced here.
 5. **Squares are element-wise.** $(\boldsymbol{c}-\boldsymbol{\mu})^2$, $\boldsymbol{y}^2$ and $\boldsymbol{z'}^2$ are all element-wise squares.
-6. **Small edits.** Spelling in the prose was corrected ("inhereted", "superscipt"), and `\bm` was converted to `\boldsymbol` so the math renders in Markdown. No equations were changed apart from notes 1 and 7.
+6. **Small edits.** Spelling in the prose was corrected ("inhereted", "superscipt"), and `\bm` was converted to `\boldsymbol` so the math renders in Markdown. No equations were changed apart from notes 1, 7 and 8.
 7. **Eq. dy gating changed from the manuscript (code change, November 2026).** The manuscript gates the gain feedback with $\frac{\boldsymbol{a}^+}{1+\boldsymbol{a}^+}$; Eq. dy here (and `simulation.V1Dynamics_Surround`) gates it with $\boldsymbol{u}^+$. The derivation (Eqs. dy_0, y_steady2-5) was rewritten accordingly; the fixed point (Eq. final_y_steady) is unchanged. Eqs. dv, dg and dmu are as in the manuscript; the code previously differed from them (it low-pass filtered $\boldsymbol{W}_{yv}^\top\boldsymbol{y}$ without $\boldsymbol{g}$, put $\boldsymbol{g}$ on the feedback, drove $\boldsymbol{g}$ with the filtered $\boldsymbol{v}$ and tracked $\boldsymbol{\mu}$ in neuron space) and now implements them as written.
+8. **Eq. noise is a code addition (November 2026), not in the manuscript.** Without noise, a constant adaptor drives $(\boldsymbol{c}-\boldsymbol{\mu})^2 \to 0$ once $\boldsymbol{\mu}$ catches up, so every gain eventually decays to 0. Poisson noise in the adaptation current keeps a rate-dependent variance along each frame direction, so the gains settle at nonzero values. Implemented as `V1Dynamics_Surround.set_noise(kind='sqrt_rate', loc='c')`, configured in the analysis scripts by `response_tools.configure_noise` with `DEFAULT_NOISE` ($F = \rho^2 s_\mathrm{ref}$, $\rho = 0.5$, $\Delta = 1$ ms, $\lambda = 0.625$). `set_noise` also supports noise on the transmitted output (`loc='output'`) or as a membrane current in Eq. dy (`loc='membrane'`); those variants were tested and are not used (`docs/methods_notes.md`).
