@@ -512,12 +512,116 @@ def print_summary(summary, params):
                   f"shift cRF {m['shift_cRF_deg']:+.2f} deg, surround {m['shift_surround_deg']:+.2f} deg")
 
 
+# ==========================================================================
+# Steady-state check (--steady): skip the mu transient and ask only whether the gains' noisy
+# steady state under the cRF adaptor is nonzero.
+# ==========================================================================
+
+STEADY_SETTLE_MS = 200.0    # gains frozen at 0, tau_mu shortened so mu settles onto <c>
+STEADY_TAU_MU_SETTLE = 20.0
+STEADY_RUN_MS = 5000.0
+STEADY_CONFIGS = ['none', 'sqrt_rate_rho0.5', 'sqrt_rate_rho0.5_fixedtheta', 'rate_rho0.5',
+                  'rate_rho0.5_fixedtheta']
+
+
+def steady_job(cfg):
+    '''cRF adaptor from the unadapted state with mu already at <c> (g = 0); then STEADY_RUN_MS of
+    the full dynamics. Returns the cRF gain trajectory and late-window Eq. dg statistics.'''
+    dyn, stim_gen = build_model()
+    noisy = cfg['kind'] != 'none'
+    if noisy:
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = ASS.configure_noise(dyn, stim_gen, dict(kind=cfg['kind'], rho=cfg['rho'], seed=SEED,
+                                                           rescale_theta=cfg['rescale']))
+    K, N_RF, W = dyn.frame.K, dyn.N_RF, dyn.frame.W
+    z = stim_gen.oriented_drive(ASS.ADAPTOR_THETA, ASS.ADAPTOR_CONTRAST, 'adapt CRF only')
+    n_chunk = to_steps(CHUNK_MS, dyn.dt)
+    stream = np.broadcast_to(z[:, None], (z.size, n_chunk))
+    tau_g, tau_mu = dyn.tau_g, dyn.tau_mu
+    dyn.tau_g, dyn.tau_mu = np.inf, STEADY_TAU_MU_SETTLE
+    state = None
+    for _ in range(to_steps(STEADY_SETTLE_MS, dyn.dt) // n_chunk):
+        with contextlib.redirect_stdout(io.StringIO()):
+            dyn.run_simulation(stream, initial_state=state)
+        state = dyn.last_state.copy()
+        dyn.noise_eta_hist.clear()
+    dyn.tau_g, dyn.tau_mu = tau_g, tau_mu
+    n_run = to_steps(STEADY_RUN_MS, dyn.dt)
+    late_start = n_run - to_steps(2000.0, dyn.dt)
+    g_rec, y_rec, resid, n_late, done = [], [], np.zeros(K), 0, 0
+    rec_every = to_steps(RECORD_MS, dyn.dt)
+    while done < n_run:
+        with contextlib.redirect_stdout(io.StringIO()):
+            out = dyn.run_simulation(stream, initial_state=state)
+        state = dyn.last_state.copy()
+        g_rec.append(out[5][:, rec_every - 1::rec_every])
+        y_rec.append(out[0][:N_RF, rec_every - 1::rec_every])
+        if done >= late_start:
+            c = noisy_c_history(dyn, out[0], dyn.noise_eta_hist, 0) if noisy else W.T @ out[0][:N_RF]
+            resid += ((c - out[9]) ** 2).sum(axis=1)
+            n_late += n_chunk
+        dyn.noise_eta_hist.clear()
+        done += n_chunk
+    return dict(cfg=cfg['name'], g=np.concatenate(g_rec, axis=1), y=np.concatenate(y_rec, axis=1),
+                theta=dyn.theta_t.copy(), resid2=resid / n_late,
+                fano=info['fano'] if noisy else 0.0)
+
+
+def steady_state_check(out_dir):
+    from multiprocessing import Pool
+    cfgs = [c for c in CONFIGS if c['name'] in STEADY_CONFIGS]
+    t0 = time.time()
+    with Pool(N_WORKERS) as pool:
+        res = pool.map(steady_job, cfgs, chunksize=1)
+    print(f'steady-state check: {time.time() - t0:.0f} s')
+    os.makedirs(out_dir, exist_ok=True)
+    np.savez_compressed(os.path.join(out_dir, 'steady.npz'),
+                        **{f"{r['cfg']}/{k}": v for r in res for k, v in r.items() if k != 'cfg'})
+    with open(os.path.join(out_dir, 'steady_params.json'), 'w') as f:
+        json.dump(dict(configs=cfgs, settle_ms=STEADY_SETTLE_MS, tau_mu_settle=STEADY_TAU_MU_SETTLE,
+                       run_ms=STEADY_RUN_MS, late_ms=2000.0, seed=SEED, adaptor='adapt CRF only',
+                       adaptor_contrast=ASS.ADAPTOR_CONTRAST, noise_bin_ms=1.0,
+                       git_commit=subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=REPO_ROOT,
+                                                 capture_output=True, text=True).stdout.strip(),
+                       date=datetime.datetime.now().isoformat(timespec='seconds')), f, indent=2)
+    dyn, stim_gen = build_model()
+    P = np.stack([stim_gen.oriented_drive(ASS.ADAPTOR_THETA, c, 'adapt CRF and surround') for c in (1.0,)], 1)
+    r0 = get_response_offline(dyn, P, offline_gain_operator(dyn, np.zeros(182), np.zeros(182)))[:ASS.N_RF].mean()
+    fig, axes = plt.subplots(1, len(res), figsize=(183 * MM, 45 * MM), sharex=True, layout='constrained')
+    t = (np.arange(res[0]['g'].shape[1]) + 1) * RECORD_MS / 1000
+    for ax, r in zip(axes, res):
+        cfg = next(c for c in cfgs if c['name'] == r['cfg'])
+        active = r['g'][:, -1] > ACTIVE_TOL
+        ratio = r['resid2'] / r['theta']
+        r1 = get_response_offline(dyn, P, offline_gain_operator(dyn, r['g'][:, -1], np.zeros(182)))[:ASS.N_RF].mean()
+        ax.plot(t, r['g'].T, color='#0072B2', lw=0.3, alpha=0.3)
+        ax.plot(t, r['g'].mean(axis=0), color='black', lw=1.0)
+        ax.set_title(config_label(cfg), fontsize=6)
+        ax.set_xlabel('Time after mu settled (s)')
+        ax.text(0.97, 0.97, f'active {active.sum()}/{active.size}\nmean g {r["g"][:, -1].mean():.3g}\n'
+                f'cRF rate at c = 1: {r1 / r0:.2f}', transform=ax.transAxes, ha='right', va='top', fontsize=5.5)
+        line = (f"{r['cfg']:28s} F = {r['fano']:.4g}: active {active.sum()}/{active.size} at {t[-1]:g} s, "
+                f"mean g {r['g'][:, -1].mean():.4g}, max {r['g'][:, -1].max():.4g}, "
+                f"cRF rate at c=1 (cRF gains only) {r1 / r0:.3f} of unadapted")
+        if active.any():
+            line += (f"; active <(c-mu)^2>/theta (last 2 s) median {np.median(ratio[active]):.3f} "
+                     f"[{np.quantile(ratio[active], 0.05):.3f}, {np.quantile(ratio[active], 0.95):.3f}]")
+        if (~active).any():
+            line += f"; pinned with <(c-mu)^2> <= theta: {np.mean(ratio[~active] <= 1):.2f}"
+        print(line)
+    axes[0].set_ylabel('Gain (cRF adaptor)')
+    print('figure:', *save(fig, out_dir, 'fig_steady_state_check')[1:])
+
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--plot', action='store_true', help='replot from saved results')
     ap.add_argument('--smoke', action='store_true', help='2 configs, cRF adaptor, 2 s; saved under smoke/')
+    ap.add_argument('--steady', action='store_true', help='steady-state check from settled mu (~1 min)')
     a = ap.parse_args()
-    if a.smoke:
+    if a.steady:
+        steady_state_check(OUT_DIR)
+    elif a.smoke:
         out = os.path.join(OUT_DIR, 'smoke')
         if not a.plot:
             run([CONFIGS[0], CONFIGS[2]], ['adapt CRF only'], 2000.0, [400.0, 2000.0], 1000.0, out)
