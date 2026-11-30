@@ -48,9 +48,11 @@ def make_model(**kw):
     return dyn
 
 
-def reference_rhs(dyn, s, z):
+def reference_rhs(dyn, s, z, noise_kind='none', eta=None):
     '''Per-neuron loop over the six equations; u, a expanded to every neuron of every set and
-    v, g, mu, c handled per RF (sets 1..N_SETS-1 share the surround copy).'''
+    v, g, mu, c handled per RF (sets 1..N_SETS-1 share the surround copy). With noise_kind and a
+    held eta (N_TOT,), every downstream term reads the noisy output of Eq. noise (set_noise):
+    s_hat = floor(s + eta), s = y+ ('rate') or floor(y) ('sqrt_rate'); the leak -y does not.'''
     p = dyn.unpack_state(s)
     W, K = dyn.frame.W, dyn.frame.K
     N_TOT = N_RF * N_SETS
@@ -58,6 +60,10 @@ def reference_rhs(dyn, s, z):
     u = np.concatenate([p['u_cRF']] + [p['u_surround']] * (N_SETS - 1))
     a = np.concatenate([p['a_cRF']] + [p['a_surround']] * (N_SETS - 1))
     yp = np.maximum(y, 0) ** 2
+    if noise_kind == 'rate':
+        yp = np.maximum(yp + eta, 0)
+    elif noise_kind == 'sqrt_rate':
+        yp = np.maximum(np.maximum(y, 0) + eta, 0) ** 2
     up = np.maximum(u, 0) ** 0.5
     ap = np.maximum(a, 0)
     rf = {'cRF': 0, 'surround': 1}
@@ -166,3 +172,83 @@ def test_gain_clamp_and_decay_under_constant_input():
     i = np.argmin(np.abs(t - 50.0))
     np.testing.assert_allclose(g_c[:, i], g0 - dyn.theta_t * t[i] / dyn.tau_g, atol=0.01 * g0.max())
     assert np.all(g_c[:, -1] == 0) and np.all(g_s[:, -1] == 0)
+
+
+# ---- Output noise (Eq. noise, V1Dynamics_Surround.set_noise) ----
+
+def test_noisy_rhs_matches_equations():
+    '''With a held eta, every downstream term reads the noisy output and the leak reads y.'''
+    rng = np.random.default_rng(3)
+    sg = StimulusGenerator(N=N_RF, N_RF=N_RF, N_SETS=N_SETS)
+    for kind in ('rate', 'sqrt_rate'):
+        dyn = make_model()
+        dyn.set_noise(kind, fano=0.05, seed=0)
+        s = rng.uniform(-0.2, 1.0, dyn.state_size)
+        z = sg.oriented_drive(rng.uniform(0, np.pi), 0.8, 'adapt CRF only')
+        dyn._noise_eta = rng.normal(0, 0.1, N_RF * N_SETS)   # includes eta < -s: rectified
+        got = dyn.unpack_state(dyn._derivatives(s, z, 0.0))
+        ref = reference_rhs(dyn, s, z, kind, dyn._noise_eta)
+        for k in ref:
+            np.testing.assert_allclose(got[k], ref[k], rtol=1e-12, atol=1e-12, err_msg=f'{kind}: {k}')
+
+
+def test_noise_sample_mean_and_variance():
+    '''eta = F n - s, n ~ Poisson(s / F): mean 0 and variance F s, per neuron (5 sigma bounds).'''
+    rng = np.random.default_rng(4)
+    for kind in ('rate', 'sqrt_rate'):
+        dyn = make_model()
+        F, n = 0.02, 20000
+        dyn.set_noise(kind, fano=F, seed=1)
+        state = np.zeros(dyn.state_size)
+        state[:N_RF * N_SETS] = rng.uniform(-0.1, 0.4, N_RF * N_SETS)
+        for _ in range(n):
+            dyn._sample_noise(state)
+        eta = np.array(dyn.noise_eta_hist)
+        s = dyn._noisy_signal(state[:N_RF * N_SETS])
+        assert np.all(eta[:, s == 0] == 0)
+        on = s > 0
+        se_mean = np.sqrt(F * s[on] / n)
+        assert np.all(np.abs(eta[:, on].mean(0)) < 5 * se_mean), kind
+        # var of a Poisson-scaled count: Var[eta^2] ~ 2 (F s)^2 + F^3 s, so se(var) ~ sqrt(that / n)
+        var = eta[:, on].var(0)
+        se_var = np.sqrt((2 * (F * s[on]) ** 2 + F ** 3 * s[on]) / n)
+        assert np.all(np.abs(var - F * s[on]) < 5 * se_var), kind
+
+
+def test_noise_chunked_run_equals_single_run_and_gains_stay_nonnegative():
+    '''The generator persists across run_simulation calls, so chunks (whole bins) reproduce one
+    run; the clamp keeps g >= 0 at every step with noise on.'''
+    sg = StimulusGenerator(N=N_RF, N_RF=N_RF, N_SETS=N_SETS)
+    z = sg.oriented_drive(np.pi / 2, 1.0, 'adapt CRF only')
+    n, chunk = 600, 200
+    runs = []
+    for chunks in ((n,), (chunk,) * (n // chunk)):
+        dyn = make_model(gains_nonneg=True)
+        dyn.set_noise('sqrt_rate', fano=0.05, bin_ms=1.0, seed=7)
+        state, g = None, []
+        with contextlib.redirect_stdout(io.StringIO()):
+            for m in chunks:
+                out = dyn.run_simulation(np.tile(z[:, None], m), initial_state=state)
+                state = dyn.last_state
+                g.append(np.concatenate([out[5], out[6]]))
+        runs.append((state, np.concatenate(g, axis=1)))
+    np.testing.assert_array_equal(runs[0][0], runs[1][0])
+    np.testing.assert_array_equal(runs[0][1], runs[1][1])
+    assert runs[0][1].min() >= 0
+    assert runs[0][1].max() > 0     # noise and the initial mu transient drive some gains up
+
+
+def test_noise_off_after_noise_on_restores_noise_free_dynamics():
+    '''set_noise('none') after a noisy configuration gives exactly the default model.'''
+    sg = StimulusGenerator(N=N_RF, N_RF=N_RF, N_SETS=N_SETS)
+    stream = np.tile(sg.oriented_drive(np.pi / 4, 1.0, 'adapt CRF only')[:, None], 300)
+    finals = []
+    for reset in (False, True):
+        dyn = make_model(gains_nonneg=True)
+        if reset:
+            dyn.set_noise('rate', fano=0.05, seed=0)
+            dyn.set_noise('none')
+        with contextlib.redirect_stdout(io.StringIO()):
+            dyn.run_simulation(stream)
+        finals.append(dyn.last_state)
+    np.testing.assert_array_equal(finals[0], finals[1])

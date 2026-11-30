@@ -230,6 +230,10 @@ class V1Dynamics_Surround:
         # already held constant across k1..k4.
         self.set_surround_delay(surround_delay)
 
+        # Output noise on the principal cells (opt-in, see set_noise). Off by default: every
+        # downstream term then reads y+ and sqrt(y+) exactly as before.
+        self.set_noise('none')
+
         # State-vector layout offsets - single source of truth (also used by unpack_state, so
         # callers never need to hand-derive these themselves). u/a are split into cRF/surround
         # pairs (see _derivatives), each N_RF-length like mu_cRF/mu_surround already are - "one
@@ -255,6 +259,57 @@ class V1Dynamics_Surround:
         assert surround_delay >= 0, f"surround_delay must be >= 0 (got {surround_delay})"
         self.surround_delay = surround_delay
         self.n_lag = int(round(surround_delay / self.dt))
+
+    def set_noise(self, kind='none', fano=0.0, bin_ms=1.0, seed=None):
+        '''
+        Poisson spike-count noise on what the principal cells transmit (Eq. noise; not in the
+        manuscript). kind selects the noisy signal s:
+            'none'       no noise (default)
+            'rate'       s = y+ = floor(y)^2, the firing rate; downstream sqrt(y+) is sqrt(s_hat)
+            'sqrt_rate'  s = sqrt(y+) = floor(y); downstream y+ is s_hat^2
+        At the start of every bin of bin_ms (the noise is held across the bin and its RK4
+        substeps), n ~ Poisson(s / fano) and eta = fano * n - s, so E[eta] = 0 and
+        Var[eta] = fano * s (fano: Fano factor in units of s; fano = 1 / (counts per unit s per
+        bin)). Within the bin every downstream term reads s_hat = floor(s(t) + eta): the
+        recurrent drive (Eq. dy), the normalization pool (Eq. du) and c (Eqs. dv, dg, dmu). The
+        leak -y of Eq. dy is the membrane potential itself and stays noise-free. Each neuron
+        (all N_TOT, surround sets included) gets an independent sample.
+
+        seed seeds the generator, which persists across run_simulation calls, so a run split into
+        chunks (each a whole number of bins) reproduces one long run. Call again to reset it.
+        '''
+        assert kind in ('none', 'rate', 'sqrt_rate'), f"unknown noise kind {kind!r}"
+        if kind != 'none':
+            assert fano > 0, f"fano must be > 0 for noise kind {kind!r} (got {fano})"
+        self.noise_kind = kind
+        self.noise_fano = float(fano)
+        self.noise_bin_ms = float(bin_ms)
+        self.noise_bin_steps = max(1, int(round(bin_ms / self.dt)))
+        self.noise_seed = seed
+        self._noise_rng = np.random.default_rng(seed)
+        self._noise_eta = np.zeros(self.N_RF * self.N_SETS)
+        self.noise_eta_hist = []   # one (N_TOT,) eta per bin, appended by run_simulation
+
+    def _noisy_signal(self, y):
+        '''Signal s that the noise acts on (see set_noise), from membrane potentials y.'''
+        r = np.maximum(y, 0.0)
+        return r ** 2 if self.noise_kind == 'rate' else r
+
+    def noisy_output(self, y, eta):
+        '''(y+_hat, sqrt(y+)_hat): what downstream neurons read from membrane potentials y given the
+        held noise eta (Eq. noise). Broadcasts, so it also reconstructs histories (N_TOT, n_steps)
+        post hoc from run_simulation's rectified y_hist and the matching per-step eta.'''
+        s_hat = np.maximum(self._noisy_signal(y) + eta, 0.0)
+        if self.noise_kind == 'rate':
+            return s_hat, np.sqrt(s_hat)
+        return s_hat ** 2, s_hat
+
+    def _sample_noise(self, state):
+        '''Draw a new eta for the bin starting at this state (see set_noise).'''
+        s0 = self._noisy_signal(state[0:self.N_RF * self.N_SETS])
+        F = self.noise_fano
+        self._noise_eta = F * self._noise_rng.poisson(s0 / F) - s0
+        self.noise_eta_hist.append(self._noise_eta.copy())
 
     def unpack_state(self, state):
         '''Single source of truth for slicing a raw V1Dynamics_Surround state vector by name.
@@ -329,6 +384,8 @@ class V1Dynamics_Surround:
         if N_SETS < 2:
             return np.zeros(N_RF)
         y_plus_surround = self.half_wave_rectify(state[N_RF:N_RF*N_SETS], 2.0)
+        if self.noise_kind != 'none':   # Eq. noise: the pool reads the transmitted output
+            y_plus_surround = self.noisy_output(state[N_RF:N_RF*N_SETS], self._noise_eta[N_RF:])[0]
         u_plus_surround = self.half_wave_rectify(
             state[self._off_u_surround:self._off_u_surround+N_RF], 0.5)
         return self.N_matrix[:N_RF, N_RF:] @ (y_plus_surround * (np.tile(u_plus_surround, N_SETS - 1) ** 2))
@@ -370,6 +427,10 @@ class V1Dynamics_Surround:
         a_plus_cRF = self.half_wave_rectify(a_cRF, 1.0)
         a_plus_surround = self.half_wave_rectify(a_surround, 1.0)
         sqrt_y_plus = np.sqrt(y_plus)
+        # Eq. noise: every downstream term below (recurrent drive, normalization pool, c) reads
+        # the transmitted output; only the leak -y uses the membrane potential itself.
+        if self.noise_kind != 'none':
+            y_plus, sqrt_y_plus = self.noisy_output(y, self._noise_eta)
 
         # Full N_TOT-length view needed for the population-wide recurrent/gain-feedback terms
         # below - built from the split blocks exactly like full_gain_feedback already
@@ -517,6 +578,10 @@ class V1Dynamics_Surround:
             z_t = stimulus_stream[:, t]
             lag_idx = t - n_lag
             surround_msg_delayed = surround_msg_hist[:, lag_idx] if lag_idx >= 0 else surround_msg_baseline
+
+            # Eq. noise: new spike-count noise at the start of every bin, held for the whole bin
+            if self.noise_kind != 'none' and t % self.noise_bin_steps == 0:
+                self._sample_noise(state)
 
             # RK4 Simulation
             k1 = self._derivatives(state, z_t, surround_msg_delayed)
