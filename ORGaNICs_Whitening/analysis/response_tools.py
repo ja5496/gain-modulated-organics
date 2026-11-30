@@ -252,6 +252,8 @@ def configure_noise(dyn, stim_gen, noise=DEFAULT_NOISE):
       included, 0 leaves theta_t unchanged.
     The run's noise generator is then (re)seeded with seed. Returns a dict of what was set.
     '''
+    unknown = set(noise) - {'kind', 'rho', 'loc', 'bin_ms', 'seed', 'theta_offset_scale'}
+    assert not unknown, f"unknown noise keys {sorted(unknown)} (rescale_theta was replaced by theta_offset_scale)"
     kind, rho, loc = noise['kind'], noise['rho'], noise.get('loc', 'output')
     bin_ms, seed, scale = noise.get('bin_ms', 1.0), noise.get('seed', 0), noise.get('theta_offset_scale', 1.0)
     s_ref = noise_reference_signal(dyn, stim_gen, kind)

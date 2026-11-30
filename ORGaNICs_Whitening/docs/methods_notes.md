@@ -202,3 +202,118 @@ still rising 6–8 % over the last 0.84 s).
 - Caveat: in a saturated-normalization N = 2 test, all gains collapsed to 0 even though the target
   was achievable, because raising a gain raised the variance there; the gain rule can fail to find
   feasible targets in that regime.
+
+## Poisson noise in the adaptation current (V1Dynamics_Surround, default in the figure scripts)
+
+Code: `simulation.py` (`V1Dynamics_Surround.set_noise`, `_sample_noise`, `noisy_output`; the noise
+branches of `_derivatives` and `run_simulation`), `analysis/response_tools.py` (`DEFAULT_NOISE`,
+`configure_noise`, `noise_reference_signal`, `noise_theta_offset`, `noisy_c_history`). Used by
+`adapt_single_stimulus.py`, `Kohn_distinct_plots.py`, `adapt_ensembles.py` and `power_law.py`
+(`NOISE = DEFAULT_NOISE`; `None` gives the noise-free model). Tests: `tests/test_simulation_surround.py`.
+
+Motivation: without noise, a constant adaptor drives $(\boldsymbol{c}-\boldsymbol{\mu})^2 \to 0$ once
+$\boldsymbol{\mu}$ (τ_μ = 2 s) catches up, and every gain then decays to 0 at rate $\theta_t/\tau_g$, so
+adaptation to a single stimulus is transient. Poisson noise in the current that the adaptation
+interneurons receive leaves a rate-dependent variance along each frame direction, so gains settle
+at nonzero values.
+
+### Equations implemented
+
+Eqs. dy, du, da as in the previous section, with the noise-free $\boldsymbol{y}$. In Eqs. dv, dg and dmu,
+$\boldsymbol{c}$ is replaced by
+
+$$
+\hat{\boldsymbol{c}} = \boldsymbol{W}_{yv}^\top\left\lfloor \lfloor\boldsymbol{y}\rfloor + \boldsymbol{\eta}\right\rfloor ,
+\qquad
+\eta_i = F\,n_i - \lfloor y_i(t_b)\rfloor,\quad n_i \sim \operatorname{Poisson}\!\left(\lfloor y_i(t_b)\rfloor / F\right),
+$$
+
+drawn independently for every principal neuron (all $N_\text{RF} N_\text{sets}$) at the start $t_b$ of
+each bin of width $\Delta$ and held for the bin (including all RK4 substeps), so
+$\mathbb{E}[\eta_i] = 0$ and $\operatorname{Var}[\eta_i] = F\lfloor y_i(t_b)\rfloor$. The noise level is
+set by $\rho$, the noise s.d./mean of the most strongly driven cRF neuron:
+$F = \rho^2 s_\text{ref}$, with $s_\text{ref} = \lfloor y\rfloor$ of that neuron at the unadapted fixed
+point for a cRF-only grating at 90°, contrast 1.
+
+Target: $\boldsymbol{\theta}_t = \operatorname{diag}(\boldsymbol{W}_{yv}^\top\boldsymbol{\Sigma}_\text{target}\boldsymbol{W}_{yv}) +
+\lambda\,\boldsymbol{\delta}$, where $\delta_k$ is the noise variance of $\hat c_k$ under the reference
+ensemble: 13 single-RF gratings at contrast 0.8, evenly spaced in orientation, each held 500 ms with
+$\boldsymbol{g} = 0$; the variance over the last 400 ms of each presentation (constant stimulus, so all
+noise), averaged over orientations. $\lambda = 1$ would make the target the reference-ensemble
+covariance with the noise included.
+
+### Parameters
+
+| Parameter | Value |
+|---|---|
+| Noise kind / location | Poisson counts on $\lfloor y\rfloor$, in $\boldsymbol{c}$ only (`kind='sqrt_rate'`, `loc='c'`) |
+| $\rho$ | 0.5 |
+| $s_\text{ref}$ | 0.3561 |
+| $F$ | 0.0890 |
+| Bin $\Delta$ | 1 ms (10 steps) |
+| $\lambda$ (`theta_offset_scale`) | 0.625 |
+| $\boldsymbol{\delta}$ | mean 0.01717 (range 0.01599–0.01817) |
+| Seeds | noise 0 (adaptation runs), 1 (calibration of $\boldsymbol{\delta}$); `np.random` 0 for the stimulus ensembles |
+| Other parameters | unchanged: code time constants $\tau_y = 0.4$, $\tau_u = 5$, $\tau_a = 0.2$, $\tau_v = 10$, $\tau_g = 500$, $\tau_\mu = 2000$ ms; $\sigma = 0.15$, $\beta = 0.5$ |
+
+Each script keeps its own target covariance file (`mid_c` for `adapt_single_stimulus.py` and
+`power_law.py`, `low_c` for `Kohn_distinct_plots.py` and `adapt_ensembles.py`), so the noise term
+dominates the targets: mean $\theta_t$ = 0.0151 (mid_c, noise-free 0.00435) and 0.0114 (low_c,
+noise-free 0.00063).
+
+### Integration
+
+Fixed-step RK4, $\Delta t = 0.1$ ms; within a step $\boldsymbol{\eta}$ and the stimulus are constant, so
+each step is deterministic RK4; gain clamp after each step. Probe responses are noise-free
+closed-form fixed points with the gains frozen.
+
+### Choice of noise model (exploration, November 2026)
+
+Tested with the single-adaptor protocol (`adapt_single_stimulus.py`, 4.2 s) and target sweeps
+$\lambda \in [0, 1]$:
+- Noise on everything the principal cells transmit (`loc='output'`), or as a membrane current in
+  Eq. dy (`loc='membrane'`), both at $\rho = 0.5$: the noise inflates the normalization pool (median
+  $u$ 0.07 → about 0.45, mean $\lfloor y\rfloor$ about halved) and $u^+ \ge 1$ occurs during the
+  start-up transient from a zero state (Eq. da then has no fixed point; at $\rho = 1$ runs diverge).
+  With membrane noise the cRF-adaptor tuning shift turned attractive (+1.29° at $\lambda = 0$)
+  instead of repulsive, and surround adaptation vanished for $\lambda \ge 0.5$.
+- Noise in $\boldsymbol{c}$ only: no effect on $u$ (max 0.39, as without noise); repulsion for the cRF
+  adaptor (−1.0° to −4.0°) and attraction for the surround adaptor (+1.3° to +5.1°) at every
+  $\lambda$; facilitation after surround adaptation falls from 2.6 to 1.25 between $\lambda = 0$ and 1.
+- $\tau_g$ = 750 and 1000 ms were also tried at $\lambda$ = 0.5 and 0.625; 500 ms (the code value) was
+  kept.
+
+Results at the chosen parameters (all figure scripts, `results/manuscript_figs_c_noise/`):
+single adaptor, 4.2 s: active gains (> $10^{-3}$, of 182) 118 (cRF adaptor), 62 (surround), 39
+(cRF + surround); cRF rate at contrast 1 relative to unadapted 0.18, 1.80, 0.99; flank tuning
+shifts −3.97° (cRF adaptor), +4.15° (surround adaptor). Power law: β = −0.145, $R^2$ = 0.853 over
+all points; β = −0.166, $R^2$ = 0.766 over $|\log_{10}$ P ratio$| \le 1$. Single runs (one noise
+seed); no uncertainty estimates across seeds yet.
+
+### Verification
+
+- Unit tests (`tests/test_simulation_surround.py`, 9 pass): the right-hand side with a held
+  $\boldsymbol{\eta}$ matches an independent per-neuron implementation for noise on the output, as a
+  membrane current and in $\boldsymbol{c}$ only (rtol $10^{-12}$); $\boldsymbol{\eta}$ has mean 0 and variance
+  $F s$ (5σ bounds, 20 000 draws); a run split into whole-bin chunks reproduces one run exactly;
+  $\boldsymbol{g} \ge 0$ at every step under noise.
+- With the noise off, all outputs are bit-identical to the pre-noise code (surround delay 0 and 4 ms).
+- Independent verification (model-verifier, own implementation) of `loc='c'` and `configure_noise`:
+  right-hand side relative error $\le 3.1\times10^{-15}$; $\dot{\boldsymbol{y}}, \dot{\boldsymbol{u}}, \dot{\boldsymbol{a}}$
+  and the delayed surround signal bit-identical to the noise-free model; the sampled $\boldsymbol{\eta}$
+  reproduced exactly from an independent generator, $\operatorname{Var}[\eta]/(F\lfloor y\rfloor) = 1.02$;
+  $\boldsymbol{\delta}$ against its closed form $\sum_i W_{ik}^2 F\lfloor y^*_i\rfloor$ (averaged over orientation):
+  ratio 0.9986 ± 0.022 (s.d. over $k$); $\boldsymbol{\theta}_t$ scaling, reseeding and call order
+  ($n_\text{lag} = 0$) as specified; under a constant cRF adaptor (8 s) $\min \boldsymbol{g} = 0$ exactly and
+  $\max u = 0.070$ ($u^+ \le 0.265$); halving $\Delta t$ changes $\boldsymbol{g}$ by $\le 1.5\times10^{-7}$ at 1 s.
+- The four figure scripts with `NOISE = DEFAULT_NOISE` reproduce the explored runs pixel for pixel
+  (10/10 figures).
+- Gain steady state (cRF adaptor, 8 s): positive gains have $\langle(\hat c-\mu)^2\rangle/\theta_t$ =
+  0.84–0.92 (median, 4–8 s) and mean $g$ still falls by about 0.0005/s at 8 s ($\mu/\langle c\rangle$ =
+  0.97), so the gains are held up by the noise but not yet converged. Surround gains drift toward 0
+  under a cRF-only adaptor.
+- Not run: $\boldsymbol{z}'$ validity, Jacobian stability with noise, covariance matching under
+  stochastic input, target feasibility, and variability across noise seeds.
+- Caveat: the noise term dominates $\boldsymbol{\theta}_t$ (71 % of the mean with `mid_c`, 94 % with
+  `low_c`; up to 390× the noise-free value along single directions). $\boldsymbol{\delta}$ is computed at
+  contrast 0.8; how the `low_c` and `mid_c` target files were generated is not documented.
