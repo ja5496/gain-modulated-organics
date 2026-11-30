@@ -276,7 +276,13 @@ class V1Dynamics_Surround:
         (all N_TOT, surround sets included) gets an independent sample.
 
         seed seeds the generator, which persists across run_simulation calls, so a run split into
-        chunks (each a whole number of bins) reproduces one long run. Call again to reset it.
+        chunks (each a whole number of bins) reproduces one long run when surround_delay == 0 (the
+        delay buffer restarts with every call). Call again to reset it. bin_ms must be a whole
+        number of dt steps.
+
+        Strong noise can break the normalization circuit: E[s_hat^2] exceeds s^2, so the pool and u
+        grow, and once u+ >= 1 Eq. da has no fixed point and a diverges. run_simulation raises
+        FloatingPointError if the state stops being finite under noise.
         '''
         assert kind in ('none', 'rate', 'sqrt_rate'), f"unknown noise kind {kind!r}"
         if kind != 'none':
@@ -284,7 +290,9 @@ class V1Dynamics_Surround:
         self.noise_kind = kind
         self.noise_fano = float(fano)
         self.noise_bin_ms = float(bin_ms)
-        self.noise_bin_steps = max(1, int(round(bin_ms / self.dt)))
+        self.noise_bin_steps = int(round(bin_ms / self.dt))
+        assert self.noise_bin_steps >= 1 and np.isclose(self.noise_bin_steps * self.dt, bin_ms), (
+            f"bin_ms ({bin_ms}) must be a whole number (>= 1) of dt ({self.dt}) steps")
         self.noise_seed = seed
         self._noise_rng = np.random.default_rng(seed)
         self._noise_eta = np.zeros(self.N_RF * self.N_SETS)
@@ -581,6 +589,10 @@ class V1Dynamics_Surround:
 
             # Eq. noise: new spike-count noise at the start of every bin, held for the whole bin
             if self.noise_kind != 'none' and t % self.noise_bin_steps == 0:
+                if not np.all(np.isfinite(state)):
+                    raise FloatingPointError(
+                        f"state non-finite by step {t} under {self.noise_kind!r} noise "
+                        f"(F = {self.noise_fano:g}): likely u+ >= 1, where Eq. da has no fixed point")
                 self._sample_noise(state)
 
             # RK4 Simulation

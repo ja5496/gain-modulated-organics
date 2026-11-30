@@ -118,7 +118,16 @@ def build_model():
 # ==========================================================================
 
 def calibrate_job(cfg):
-    '''s_ref, Fano factor and theta_t offset of one noise configuration.'''
+    '''s_ref, Fano factor and theta_t offset of one noise configuration; on failure (e.g. the
+    normalization circuit diverging under strong noise) returns dict(error=...) instead.'''
+    try:
+        return _calibrate_job(cfg)
+    except Exception as e:
+        print(f"[calibrate {cfg['name']}] FAILED: {e!r}", flush=True)
+        return cfg['name'], dict(error=repr(e))
+
+
+def _calibrate_job(cfg):
     dyn, stim_gen = build_model()
     noise = dict(kind=cfg['kind'], rho=cfg['rho'], seed=SEED, rescale_theta=cfg['rescale'])
     t0 = time.time()
@@ -131,7 +140,16 @@ def calibrate_job(cfg):
 
 
 def adapt_job(args):
-    '''Hold one adaptor for total_ms; returns recorded gains/y, snapshots and late-window stats.'''
+    '''Hold one adaptor for total_ms; returns recorded gains/y, snapshots, late-window stats and the
+    largest u reached. On failure returns dict(cfg, cond, error) so the rest of the sweep is kept.'''
+    try:
+        return _adapt_job(args)
+    except Exception as e:
+        print(f"[adapt {args[0]['name']} | {args[1]}] FAILED: {e!r}", flush=True)
+        return dict(cfg=args[0]['name'], cond=args[1], error=repr(e))
+
+
+def _adapt_job(args):
     cfg, cond, calib, total_ms, snapshot_ms, late_ms = args
     dyn, stim_gen = build_model()
     noisy = cfg['kind'] != 'none'
@@ -153,11 +171,17 @@ def adapt_job(args):
     snaps, late_sum, late_n = {}, {'cRF': np.zeros(K), 'surround': np.zeros(K)}, 0
     late_g = {'cRF': [], 'surround': []}
     state, done, t0 = None, 0, time.time()
+    u_max = u_max_late = 0.0     # Eq. da has no fixed point once u+ >= 1 (u >= 1)
+    n_transient = to_steps(50.0, dyn.dt)
     while done < n_total:
         with contextlib.redirect_stdout(io.StringIO()):
             out = dyn.run_simulation(stream, initial_state=state)
         state = dyn.last_state.copy()
         y_hist, g_c, g_s, mu_c, mu_s = out[0], out[5], out[6], out[9], out[10]
+        u = np.concatenate([out[1], out[2]])
+        u_max = max(u_max, float(u.max()))
+        if done + n_chunk > n_transient:
+            u_max_late = max(u_max_late, float(u[:, max(0, n_transient - done):].max()))
         sel = slice(rec_every - 1, None, rec_every)
         rec['g_cRF'].append(g_c[:, sel].astype(np.float32))
         rec['g_surround'].append(g_s[:, sel].astype(np.float32))
@@ -176,7 +200,8 @@ def adapt_job(args):
         if done in snap_steps:
             p = dyn.unpack_state(state)
             snaps[snap_steps[done]] = {k: p[k].copy() for k in ('g_cRF', 'g_surround', 'mu_cRF', 'mu_surround')}
-    res = dict(cfg=cfg['name'], cond=cond, runtime_s=time.time() - t0,
+    res = dict(cfg=cfg['name'], cond=cond, runtime_s=time.time() - t0, u_max=u_max,
+               u_max_after_50ms=u_max_late,
                t_rec_ms=(np.arange(n_total // rec_every) + 1) * RECORD_MS,
                theta_t=dyn.theta_t.copy(), snapshots=snaps,
                **{f'{k}_rec': np.concatenate(v, axis=1) for k, v in rec.items()})
@@ -197,16 +222,23 @@ def run(configs, conds, total_ms, snapshot_ms, late_ms, out_dir):
     with Pool(N_WORKERS) as pool:
         calib = dict(pool.map(calibrate_job, noisy_cfgs, chunksize=1))
         calib['none'] = dict(s_ref=0.0, fano=0.0, theta_offset=np.zeros(build_model()[0].frame.K))
-        jobs = [(c, cond, calib[c['name']], total_ms, snapshot_ms, late_ms) for c in configs for cond in conds]
+        failed = {n: {'calibration': c['error']} for n, c in calib.items() if 'error' in c}
+        jobs = [(c, cond, calib[c['name']], total_ms, snapshot_ms, late_ms)
+                for c in configs if c['name'] not in failed for cond in conds]
         # longest (noisy) jobs first
         results = pool.map(adapt_job, sorted(jobs, key=lambda j: j[0]['kind'] == 'none'), chunksize=1)
     print(f"all simulations: {time.time() - t0:.0f} s")
+    for r in results:
+        if 'error' in r:
+            failed.setdefault(r['cfg'], {})[r['cond']] = r['error']
+    results = [r for r in results if 'error' not in r]
+    calib = {n: c for n, c in calib.items() if 'error' not in c}
 
     arrays = {}
     for r in results:
         key = f"{r['cfg']}/{r['cond'].replace(' ', '_')}"
         for k, v in r.items():
-            if k in ('cfg', 'cond', 'runtime_s'):
+            if k in ('cfg', 'cond', 'runtime_s', 'u_max', 'u_max_after_50ms'):
                 continue
             if k == 'snapshots':
                 for ms, d in v.items():
@@ -226,6 +258,8 @@ def run(configs, conds, total_ms, snapshot_ms, late_ms, out_dir):
         calibration={n: dict(s_ref=c['s_ref'], fano=c['fano'], theta_offset_mean=float(np.mean(c['theta_offset'])))
                      for n, c in calib.items()},
         runtime_s={f"{r['cfg']}/{r['cond']}": round(r['runtime_s'], 1) for r in results},
+        u_max={f"{r['cfg']}/{r['cond']}": [r['u_max'], r['u_max_after_50ms']] for r in results},
+        failed=failed,
         git_commit=subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=REPO_ROOT, capture_output=True,
                                   text=True).stdout.strip(),
         git_dirty=bool(subprocess.run(['git', 'status', '--porcelain'], cwd=REPO_ROOT, capture_output=True,
@@ -462,6 +496,10 @@ def save(fig, out_dir, name):
 
 def analyze_and_plot(out_dir):
     d, params = load(out_dir)
+    failed = params.get('failed', {})
+    for name, why in failed.items():
+        print(f"FAILED (excluded from figures and summary): {name}: {why}")
+    params = dict(params, configs=[c for c in params['configs'] if c['name'] not in failed])
     dyn, stim_gen = build_model()
     curves_cache, summary = {}, {}
     for cfg in params['configs']:
@@ -476,6 +514,8 @@ def analyze_and_plot(out_dir):
         summary[cfg['name']]['gain_checks'] = {cond: gain_checks(d, cfg['name'], cond, params['late_ms'])
                                                for cond in params['conditions']}
         summary[cfg['name']]['fano'] = params['calibration'].get(cfg['name'], {}).get('fano', 0.0)
+        summary[cfg['name']]['u_max_all_after_50ms'] = {cond: params['u_max'][f"{cfg['name']}/{cond}"]
+                                                        for cond in params['conditions']}
         summary[cfg['name']]['theta_offset_mean'] = float(np.mean(d[f"{cfg['name']}/theta_offset"]))
     summary['theta_t_mean_noise_free'] = float(np.mean(d[f"none/{params['conditions'][0].replace(' ', '_')}/theta_t"]))
     with open(os.path.join(out_dir, 'summary.json'), 'w') as f:
@@ -495,6 +535,10 @@ def print_summary(summary, params):
     for cfg in params['configs']:
         s = summary[cfg['name']]
         print(f"\n== {cfg['name']}: F = {s['fano']:.4g}, theta_t offset mean = {s['theta_offset_mean']:.4g}")
+        for cond, (u_all, u_late) in s['u_max_all_after_50ms'].items():
+            if u_all >= 1:
+                print(f"  WARNING {cond}: u reached {u_all:.3g} (after 50 ms: {u_late:.3g}); "
+                      f"u+ >= 1 means Eq. da had no fixed point")
         for cond, gc in s['gain_checks'].items():
             line = f"  {cond:24s} active {gc['n_active_4200']}/{gc['K']} at 4.2 s -> {gc['n_active_end']} at end; " \
                    f"mean g {gc['g_mean_end']:.4g}, max {gc['g_max_end']:.4g}"

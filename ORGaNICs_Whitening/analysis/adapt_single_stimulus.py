@@ -108,8 +108,8 @@ def configure_noise(dyn, stim_gen, noise):
     F = rho^2 * s_ref (noise_reference_signal), so rho is the noise s.d. / mean of the most
     strongly driven cRF neuron per bin. If rescale_theta, adds the noise variance of c under the
     reference ensemble (response_tools.noise_theta_offset) to theta_t, so that the target is
-    the response covariance under that ensemble with the noise included. Returns a dict of what
-    was set.
+    the response covariance under that ensemble with the noise included (calibrated with seed + 1).
+    Returns a dict of what was set.
     '''
     kind, rho = noise['kind'], noise['rho']
     s_ref = noise_reference_signal(dyn, stim_gen, kind)
@@ -117,6 +117,8 @@ def configure_noise(dyn, stim_gen, noise):
     dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0))
     offset = np.zeros(dyn.frame.K)
     if noise.get('rescale_theta', True):
+        # calibration draws from seed + 1, so its noise is independent of the adaptation run's
+        dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0) + 1)
         offset = noise_theta_offset(dyn, stim_gen)
         dyn.theta_t = dyn.theta_t + offset
         dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0))
