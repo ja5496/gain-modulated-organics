@@ -35,6 +35,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 import numpy as np
+import matplotlib
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
 from simulation import Frame, V1Dynamics_Surround
@@ -293,6 +294,33 @@ def fit_gaussian_tuning(curve, angles_deg):
     return params
 
 
+# Panel letters as in the paper figures of figures/ (_style.panel_letters): bold, paper.mplstyle's
+# sans-serif font, LETTER_SIZE pt on a figure of the double-column width (183 mm). The figures
+# here are drawn wider, so the size scales with the figure width to print at the same size.
+LETTER_SIZE = 11
+
+
+def first_available_font(families):
+    '''First installed family of a preference list (as paper.mplstyle's font.sans-serif resolves),
+    so that missing ones (e.g. Arial on Linux) don't raise a warning at every draw.'''
+    from matplotlib import font_manager
+    installed = {f.name for f in font_manager.fontManager.ttflist}
+    return next((f for f in families if f in installed), 'sans-serif')
+
+
+PAPER_FONT = first_available_font(matplotlib.rc_params_from_file(
+    os.path.join(REPO_ROOT, 'figures', 'paper.mplstyle'), use_default_template=False)['font.sans-serif'])
+
+
+def panel_letters(fig, axes, letters, x=-0.2):
+    '''Bold lowercase letters at the top left of each axes (left-aligned axes titles); x (axes
+    fraction) is one offset for all axes or one per axes.'''
+    size = LETTER_SIZE * fig.get_figwidth() / (183 / 25.4)
+    xs = np.broadcast_to(x, len(axes))
+    for ax, letter, xi in zip(axes, letters, xs):
+        ax.set_title(letter, loc='left', x=xi, fontsize=size, fontweight='bold', fontfamily=PAPER_FONT, pad=4)
+
+
 if __name__ == "__main__":
     np.random.seed(STIMULUS_SEED)
 
@@ -474,6 +502,7 @@ if __name__ == "__main__":
     ax_tc_offline.spines['left'].set_linewidth(1.8)
     ax_tc_offline.spines['bottom'].set_linewidth(1.8)
     ax_tc_offline.tick_params(axis='both', width=1.8, length=5)
+    panel_letters(fig_tc, axes_tc, 'abc', x=(-0.04, -0.04, -0.2))   # histograms have no y-axis
     fig_tc.tight_layout()
 
     # ==========================================================================
@@ -549,6 +578,7 @@ if __name__ == "__main__":
         ax.spines['left'].set_linewidth(1.8)
         ax.spines['bottom'].set_linewidth(1.8)
         ax.tick_params(axis='both', labelsize=16, width=1.8, length=5)
+    panel_letters(fig_eq, (ax_cov_in, ax_shift, ax_eq1, ax_eq2), 'defg')
     fig_eq.tight_layout()
 
     plt.show()
