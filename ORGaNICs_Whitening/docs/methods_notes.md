@@ -553,7 +553,8 @@ Six von Mises orientation environments, folded mod $\pi$, peaks every 30°:
 A–C are the original Fig. 4 environments and remain the set used by the analytic companion scripts
 (`ENVIRONMENTS_ABC`). Power-law test:
 - all 15 pairs × 13 probes at the neuron preferences (195 points, $\log_{10}$ ratios from −2.7 to 2.8)
-- no-intercept fits over all points and over $|\log_{10} p_X/p_Y| \le 1$ (142 points)
+- no-intercept fits over all points and over $|\log_{10} p_X/p_Y| \le 1$ (142 points). Figure 1 shows
+  only the fit over all points; both are saved in `params.json`.
 
 ### Figure 1 (power law produced by adaptation)
 

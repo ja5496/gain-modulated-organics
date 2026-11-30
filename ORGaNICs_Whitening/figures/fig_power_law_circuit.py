@@ -5,7 +5,7 @@ adaptation in the circuit, for six von Mises orientation environments.
 a  The six environments: probability of each of the 13 probe orientations (density x pi/13).
 b  Covariance homeostasis (the circuit, default noise and targets): log10 ratio of cRF response
    magnitudes ||floor(y)^2|| vs log10 ratio of stimulus probabilities, one point per probe and
-   environment pair. Solid: no-intercept fit over all points; dotted: fit within |x| <= 1.
+   environment pair. Line: no-intercept power-law fit over all points.
 c  Firing-rate homeostasis (floor(y)^2 equalized), converged state; same layout.
 
 Input:  results/power_law/power_law.npz (analysis/power_law.py)
@@ -41,18 +41,13 @@ def check_ticks(fig):
             assert n <= MAX_TICKS, (ax.get_title(loc='left'), axis.axis_name, n)
 
 
-def power_law_panel(ax, x, y, color, fit_range, xlim, ylim):
+def power_law_panel(ax, x, y, color, xlim, ylim):
     ax.axhline(0, color=COLORS['reference'], lw=0.4, zorder=0)
     ax.axvline(0, color=COLORS['reference'], lw=0.4, zorder=0)
     ax.scatter(x, y, s=5, color=color, edgecolors='0.3', linewidths=0.2, zorder=3)
     b, r2 = fit(x, y)
     xs = np.array([x.min(), x.max()])
-    ax.plot(xs, b * xs, color='black', lw=0.8, zorder=4, label=f'All: β = {b:.2f}, $R^2$ = {r2:.2f}')
-    keep = np.abs(x) <= fit_range
-    bi, r2i = fit(x[keep], y[keep])
-    xi = np.array([-fit_range, fit_range])
-    ax.plot(xi, bi * xi, color='black', lw=1.0, ls=(0, (1, 1.2)), zorder=4,
-            label=f'|x| ≤ {fit_range:g}: β = {bi:.2f}, $R^2$ = {r2i:.2f}')
+    ax.plot(xs, b * xs, color='black', lw=0.8, zorder=4, label=f'β = {b:.2f}, $R^2$ = {r2:.2f}')
     ax.set_xlim(xlim)
     ax.set_ylim(ylim)
     ax.xaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, integer=True, symmetric=True))   # decades
@@ -73,13 +68,12 @@ def draw(d):
     ax_a.set_xlabel('Stimulus orientation (°)')
     ax_a.set_ylabel('Probability')
 
-    fr = float(d['fit_range'])
     xs = np.concatenate([d['x_cov'], d['x_rate']])
     ys = np.concatenate([d['y_cov'], d['y_rate']])
     xlim = (-np.ceil(np.abs(xs).max() * 2) / 2, np.ceil(np.abs(xs).max() * 2) / 2)
     ylim = (-1.1 * np.abs(ys).max(), 1.1 * np.abs(ys).max())
-    power_law_panel(ax_b, d['x_cov'], d['y_cov'], COLORS['covariance_homeostasis'], fr, xlim, ylim)
-    power_law_panel(ax_c, d['x_rate'], d['y_rate'], COLORS['rate_homeostasis'], fr, xlim, ylim)
+    power_law_panel(ax_b, d['x_cov'], d['y_cov'], COLORS['covariance_homeostasis'], xlim, ylim)
+    power_law_panel(ax_c, d['x_rate'], d['y_rate'], COLORS['rate_homeostasis'], xlim, ylim)
     panel_letters([ax_a, ax_b, ax_c], x=-0.24, fontsize=LETTER_SIZE)
     check_ticks(fig)
     return fig
