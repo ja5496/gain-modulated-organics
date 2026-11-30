@@ -270,3 +270,23 @@ def test_membrane_noise_enters_only_eq_dy():
     for k in ref:
         np.testing.assert_allclose(got[k], ref[k], rtol=1e-12, atol=1e-12, err_msg=k)
     np.testing.assert_array_equal(dyn._surround_msg(s), make_model()._surround_msg(s))
+
+
+def test_c_noise_enters_only_the_adaptation_current():
+    '''loc='c': v, g, mu see the noisy c of the output variant; y, u, a and the surround message are
+    the noise-free ones.'''
+    rng = np.random.default_rng(6)
+    sg = StimulusGenerator(N=N_RF, N_RF=N_RF, N_SETS=N_SETS)
+    s = rng.uniform(-0.2, 1.0, make_model().state_size)
+    z = sg.oriented_drive(rng.uniform(0, np.pi), 0.8, 'adapt CRF only')
+    eta = rng.normal(0, 0.1, N_RF * N_SETS)
+    dyn = make_model()
+    dyn.set_noise('sqrt_rate', fano=0.05, seed=0, loc='c')
+    dyn._noise_eta = eta
+    got = dyn.unpack_state(dyn._derivatives(s, z, 0.0))
+    clean = reference_rhs(dyn, s, z)
+    noisy = reference_rhs(dyn, s, z, 'sqrt_rate', eta)
+    for k in got:
+        ref = noisy if k.split('_')[0] in ('v', 'g', 'mu') else clean
+        np.testing.assert_allclose(got[k], ref[k], rtol=1e-12, atol=1e-12, err_msg=k)
+    np.testing.assert_array_equal(dyn._surround_msg(s), make_model()._surround_msg(s))

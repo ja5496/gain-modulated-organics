@@ -267,6 +267,9 @@ class V1Dynamics_Surround:
             'output'    on what the cells transmit (default; described below)
             'membrane'  as a current in the membrane dynamics: tau_y dy/dt = ... + eta (Eq. dy),
                         and every downstream term reads the outputs of the (noisy) y unchanged
+            'c'         only in the input current of the adaptation interneurons,
+                        c = W_yv^T sqrt(y+)_hat (Eqs. dv, dg, dmu); the recurrent drive and the
+                        normalization pool read the noise-free outputs
         kind selects the signal s whose Poisson counts set the noise:
             'none'       no noise (default)
             'rate'       s = y+ = floor(y)^2, the firing rate; downstream sqrt(y+) is sqrt(s_hat)
@@ -293,7 +296,7 @@ class V1Dynamics_Surround:
         terms have the units of y, so rho is not comparable across kinds there.
         '''
         assert kind in ('none', 'rate', 'sqrt_rate'), f"unknown noise kind {kind!r}"
-        assert loc in ('output', 'membrane'), f"unknown noise loc {loc!r}"
+        assert loc in ('output', 'membrane', 'c'), f"unknown noise loc {loc!r}"
         self.noise_loc = loc
         if kind != 'none':
             assert fano > 0, f"fano must be > 0 for noise kind {kind!r} (got {fano})"
@@ -470,11 +473,15 @@ class V1Dynamics_Surround:
         # there, and g_surround's target term becomes the constant -theta_t/tau_g, clamped to
         # 0 by run_simulation's gains_nonneg floor - i.e. surround adaptation is genuinely inert,
         # matching the single-RF (no surround) model this represents.
-        sqrt_y_plus_surround = sqrt_y_plus[N_RF:2*N_RF] if N_SETS >= 2 else np.zeros(N_RF)
+        # Eq. noise, loc='c': only the adaptation interneurons' input current reads the noisy output
+        sqrt_y_plus_c = sqrt_y_plus
+        if self.noise_kind != 'none' and self.noise_loc == 'c':
+            sqrt_y_plus_c = self.noisy_output(y, self._noise_eta)[1]
+        sqrt_y_plus_surround = sqrt_y_plus_c[N_RF:2*N_RF] if N_SETS >= 2 else np.zeros(N_RF)
 
         # c = W_yv^T sqrt(y+): input current to the v interneurons (Eqs. dv, dg, dmu), computed
         # once per evaluation from the current y. Surround uses the representative set 1.
-        c_cRF = self.frame.W.T @ sqrt_y_plus[:N_RF]
+        c_cRF = self.frame.W.T @ sqrt_y_plus_c[:N_RF]
         c_surround = self.frame.W.T @ sqrt_y_plus_surround
 
         # Eq. dmu: running mean of c (K per RF)
