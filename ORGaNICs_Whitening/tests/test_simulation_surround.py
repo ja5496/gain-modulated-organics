@@ -252,3 +252,21 @@ def test_noise_off_after_noise_on_restores_noise_free_dynamics():
             dyn.run_simulation(stream)
         finals.append(dyn.last_state)
     np.testing.assert_array_equal(finals[0], finals[1])
+
+
+def test_membrane_noise_enters_only_eq_dy():
+    '''loc='membrane': tau_y dy/dt gains + eta; every other equation (and every downstream read of
+    y) is the noise-free one evaluated at the same state.'''
+    rng = np.random.default_rng(5)
+    sg = StimulusGenerator(N=N_RF, N_RF=N_RF, N_SETS=N_SETS)
+    dyn = make_model()
+    dyn.set_noise('sqrt_rate', fano=0.05, seed=0, loc='membrane')
+    s = rng.uniform(-0.2, 1.0, dyn.state_size)
+    z = sg.oriented_drive(rng.uniform(0, np.pi), 0.8, 'adapt CRF only')
+    dyn._noise_eta = rng.normal(0, 0.1, N_RF * N_SETS)
+    got = dyn.unpack_state(dyn._derivatives(s, z, 0.0))
+    ref = reference_rhs(dyn, s, z)
+    ref['y'] = ref['y'] + dyn._noise_eta / dyn.tau_y
+    for k in ref:
+        np.testing.assert_allclose(got[k], ref[k], rtol=1e-12, atol=1e-12, err_msg=k)
+    np.testing.assert_array_equal(dyn._surround_msg(s), make_model()._surround_msg(s))

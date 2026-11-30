@@ -61,7 +61,7 @@ online = False
 
 # Output noise on the principal cells (simulation.V1Dynamics_Surround.set_noise). None is the
 # noise-free model. Otherwise dict(kind='rate' | 'sqrt_rate', rho=..., bin_ms=1.0, seed=0,
-# rescale_theta=True), see configure_noise. Probes stay noise-free fixed points either way.
+# rescale_theta=True, loc='output' | 'membrane'), see configure_noise. Probes stay noise-free fixed points either way.
 NOISE = None
 
 N_CONTRASTS    = 20
@@ -114,15 +114,15 @@ def configure_noise(dyn, stim_gen, noise):
     kind, rho = noise['kind'], noise['rho']
     s_ref = noise_reference_signal(dyn, stim_gen, kind)
     fano = rho ** 2 * s_ref
-    dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0))
+    dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0), loc=noise.get('loc', 'output'))
     offset = np.zeros(dyn.frame.K)
     if noise.get('rescale_theta', True):
         # calibration draws from seed + 1, so its noise is independent of the adaptation run's
-        dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0) + 1)
+        dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0) + 1, loc=noise.get('loc', 'output'))
         offset = noise_theta_offset(dyn, stim_gen)
         dyn.theta_t = dyn.theta_t + offset
-        dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0))
-    print(f"  noise: {kind}, rho = {rho:g}, s_ref = {s_ref:.4g}, F = {fano:.4g}; theta_t offset "
+        dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0), loc=noise.get('loc', 'output'))
+    print(f"  noise: {kind} ({noise.get('loc', 'output')}), rho = {rho:g}, s_ref = {s_ref:.4g}, F = {fano:.4g}; theta_t offset "
           f"mean {offset.mean():.4g} (min {offset.min():.4g}, max {offset.max():.4g}); "
           f"theta_t now mean {dyn.theta_t.mean():.4g}")
     return dict(kind=kind, rho=rho, s_ref=s_ref, fano=fano, theta_offset=offset)

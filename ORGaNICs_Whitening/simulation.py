@@ -260,10 +260,14 @@ class V1Dynamics_Surround:
         self.surround_delay = surround_delay
         self.n_lag = int(round(surround_delay / self.dt))
 
-    def set_noise(self, kind='none', fano=0.0, bin_ms=1.0, seed=None):
+    def set_noise(self, kind='none', fano=0.0, bin_ms=1.0, seed=None, loc='output'):
         '''
-        Poisson spike-count noise on what the principal cells transmit (Eq. noise; not in the
-        manuscript). kind selects the noisy signal s:
+        Poisson spike-count noise on the principal cells (Eq. noise; not in the manuscript).
+        loc selects where it enters:
+            'output'    on what the cells transmit (default; described below)
+            'membrane'  as a current in the membrane dynamics: tau_y dy/dt = ... + eta (Eq. dy),
+                        and every downstream term reads the outputs of the (noisy) y unchanged
+        kind selects the signal s whose Poisson counts set the noise:
             'none'       no noise (default)
             'rate'       s = y+ = floor(y)^2, the firing rate; downstream sqrt(y+) is sqrt(s_hat)
             'sqrt_rate'  s = sqrt(y+) = floor(y); downstream y+ is s_hat^2
@@ -285,6 +289,8 @@ class V1Dynamics_Surround:
         FloatingPointError if the state stops being finite under noise.
         '''
         assert kind in ('none', 'rate', 'sqrt_rate'), f"unknown noise kind {kind!r}"
+        assert loc in ('output', 'membrane'), f"unknown noise loc {loc!r}"
+        self.noise_loc = loc
         if kind != 'none':
             assert fano > 0, f"fano must be > 0 for noise kind {kind!r} (got {fano})"
         self.noise_kind = kind
@@ -306,7 +312,11 @@ class V1Dynamics_Surround:
     def noisy_output(self, y, eta):
         '''(y+_hat, sqrt(y+)_hat): what downstream neurons read from membrane potentials y given the
         held noise eta (Eq. noise). Broadcasts, so it also reconstructs histories (N_TOT, n_steps)
-        post hoc from run_simulation's rectified y_hist and the matching per-step eta.'''
+        post hoc from run_simulation's rectified y_hist and the matching per-step eta. With
+        loc='membrane' the outputs are noise-free functions of y (the noise is already in y).'''
+        if self.noise_loc == 'membrane':
+            y_plus = self.half_wave_rectify(y, 2.0)
+            return y_plus, np.sqrt(y_plus)
         s_hat = np.maximum(self._noisy_signal(y) + eta, 0.0)
         if self.noise_kind == 'rate':
             return s_hat, np.sqrt(s_hat)
@@ -392,7 +402,7 @@ class V1Dynamics_Surround:
         if N_SETS < 2:
             return np.zeros(N_RF)
         y_plus_surround = self.half_wave_rectify(state[N_RF:N_RF*N_SETS], 2.0)
-        if self.noise_kind != 'none':   # Eq. noise: the pool reads the transmitted output
+        if self.noise_kind != 'none' and self.noise_loc == 'output':   # Eq. noise: the pool reads the transmitted output
             y_plus_surround = self.noisy_output(state[N_RF:N_RF*N_SETS], self._noise_eta[N_RF:])[0]
         u_plus_surround = self.half_wave_rectify(
             state[self._off_u_surround:self._off_u_surround+N_RF], 0.5)
@@ -437,7 +447,7 @@ class V1Dynamics_Surround:
         sqrt_y_plus = np.sqrt(y_plus)
         # Eq. noise: every downstream term below (recurrent drive, normalization pool, c) reads
         # the transmitted output; only the leak -y uses the membrane potential itself.
-        if self.noise_kind != 'none':
+        if self.noise_kind != 'none' and self.noise_loc == 'output':
             y_plus, sqrt_y_plus = self.noisy_output(y, self._noise_eta)
 
         # Full N_TOT-length view needed for the population-wide recurrent/gain-feedback terms
@@ -519,6 +529,8 @@ class V1Dynamics_Surround:
 
         # ORGaNICs equations taken from Asit's Heirarchical Model (with gain feedback)
         dy_dt = (-y + input_drive + recurrent_drive - full_gain_feedback) / self.tau_y
+        if self.noise_kind != 'none' and self.noise_loc == 'membrane':
+            dy_dt = dy_dt + self._noise_eta / self.tau_y    # Eq. noise: membrane noise current
         du_cRF_dt = (-u_cRF + sigma_term + pool_cRF) / self.tau_u
         du_surround_dt = (-u_surround + sigma_term + pool_surround) / self.tau_u
         # -a + u+ + a*u+ per Asit's equation (DC_a_dynamics: -a + u+ + a⊙u+ + alpha*du/dt) --
