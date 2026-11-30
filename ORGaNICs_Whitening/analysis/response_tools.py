@@ -220,6 +220,54 @@ def noise_theta_offset(dyn, stim_gen, contrast=0.8, region='adapt CRF only', n_a
     return np.mean(var_c, axis=0)
 
 
+# Model-wide default noise for the analysis scripts (Eq. noise; see docs/equations.md and
+# docs/methods_notes.md): Poisson counts on floor(y) in the adaptation interneurons' input current
+# c only (loc='c'), rho = 0.5 in 1 ms bins, with theta_t raised by theta_offset_scale (lambda) times
+# the noise variance of c under the reference ensemble. Scripts use it via configure_noise; set a
+# script's NOISE to None for the noise-free model.
+DEFAULT_NOISE = dict(kind='sqrt_rate', loc='c', rho=0.5, bin_ms=1.0, seed=0, theta_offset_scale=0.625)
+NOISE_REF_THETA = np.pi / 2      # reference for rho: the cRF adaptor of adapt_single_stimulus.py
+NOISE_REF_CONTRAST = 1.0
+
+
+def noise_reference_signal(dyn, stim_gen, kind):
+    '''Signal the noise acts on (y+ for 'rate', floor(y) for 'sqrt_rate') of the most strongly
+    driven cRF neuron: unadapted fixed point, cRF-only grating at NOISE_REF_THETA, NOISE_REF_CONTRAST.'''
+    z = stim_gen.oriented_drive(NOISE_REF_THETA, NOISE_REF_CONTRAST, 'adapt CRF only')
+    M0 = np.zeros((z.size, z.size))
+    r = np.maximum(get_response_offline(dyn, z, M0, rectify=False)[:dyn.N_RF], 0).max()
+    return r ** 2 if kind == 'rate' else r
+
+
+def configure_noise(dyn, stim_gen, noise=DEFAULT_NOISE):
+    '''
+    Turns on noise after theta_t is calibrated (call it right after calibrate_theta_t, before any
+    surround delay is set). noise: dict(kind, rho, loc='output', bin_ms=1.0, seed=0,
+    theta_offset_scale=1.0), see DEFAULT_NOISE and V1Dynamics_Surround.set_noise.
+    - Fano factor F = rho^2 * s_ref (noise_reference_signal): rho is the noise s.d. / mean of the most
+      strongly driven cRF neuron per bin.
+    - theta_t += theta_offset_scale * offset, offset = noise variance of c under the reference
+      ensemble (noise_theta_offset, drawn with seed + 1 so it is independent of the run's noise);
+      theta_offset_scale = 1 makes the target the reference-ensemble covariance with the noise
+      included, 0 leaves theta_t unchanged.
+    The run's noise generator is then (re)seeded with seed. Returns a dict of what was set.
+    '''
+    kind, rho, loc = noise['kind'], noise['rho'], noise.get('loc', 'output')
+    bin_ms, seed, scale = noise.get('bin_ms', 1.0), noise.get('seed', 0), noise.get('theta_offset_scale', 1.0)
+    s_ref = noise_reference_signal(dyn, stim_gen, kind)
+    fano = rho ** 2 * s_ref
+    offset = np.zeros(dyn.frame.K)
+    if scale != 0:
+        dyn.set_noise(kind, fano=fano, bin_ms=bin_ms, seed=seed + 1, loc=loc)
+        offset = noise_theta_offset(dyn, stim_gen)
+        dyn.theta_t = dyn.theta_t + scale * offset
+    dyn.set_noise(kind, fano=fano, bin_ms=bin_ms, seed=seed, loc=loc)
+    print(f"  noise: {kind} ({loc}), rho = {rho:g}, s_ref = {s_ref:.4g}, F = {fano:.4g}; theta_t offset "
+          f"mean {offset.mean():.4g} (min {offset.min():.4g}, max {offset.max():.4g}) x {scale:g}; "
+          f"theta_t now mean {dyn.theta_t.mean():.4g}")
+    return dict(kind=kind, loc=loc, rho=rho, s_ref=s_ref, fano=fano, theta_offset=offset, theta_offset_scale=scale)
+
+
 def to_steps(duration, dt, name='duration'):
     '''A duration in time units (ms) as a number of dt timesteps; it must be a whole number (>= 1).'''
     n = int(round(duration / dt))

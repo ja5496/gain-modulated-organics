@@ -34,7 +34,7 @@ from simulation import Frame, V1Dynamics_Surround
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from response_tools import (offline_gain_operator, get_response_offline, get_response_online,
-                            curve_peak_deg, to_steps, noise_theta_offset)
+                            curve_peak_deg, to_steps, configure_noise, DEFAULT_NOISE)
 
 # ---- Durations (ms, the units of the model's time constants) ----
 DT                   = 0.1         # simulation time step (in ms)
@@ -59,10 +59,10 @@ ADAPTOR_THETA        = np.pi / 2   # radians: midway between neurons 6 (83.08 de
 # exact). If False, they use the closed-form fixed point (get_response_offline - fast).
 online = False
 
-# Noise on the principal cells (simulation.V1Dynamics_Surround.set_noise). None is the
-# noise-free model. Otherwise dict(kind='rate' | 'sqrt_rate', rho=..., bin_ms=1.0, seed=0,
-# rescale_theta=True, loc='output' | 'membrane' | 'c'), see configure_noise. Probes stay noise-free fixed points either way.
-NOISE = None
+# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current c with
+# theta_t raised by 0.625 x the noise offset). None is the noise-free model. Probes stay
+# noise-free fixed points either way.
+NOISE = DEFAULT_NOISE
 
 N_CONTRASTS    = 20
 CRF_CONTRASTS  = np.logspace(-2, 0, N_CONTRASTS)
@@ -91,41 +91,6 @@ CONDITION_COLOR = {
 GAIN_TIMECOURSE_COND = 'adapt CRF and surround'   # condition whose gains are plotted vs time
 
 SIM_HISTORY = {}   # g_cRF history (K, n_steps) of each adaptation run, keyed by condition
-
-
-def noise_reference_signal(dyn, stim_gen, kind):
-    '''Signal the noise acts on (y+ for 'rate', floor(y) for 'sqrt_rate') of the most strongly
-    driven cRF neuron: unadapted fixed point, cRF adaptor at ADAPTOR_CONTRAST.'''
-    z = stim_gen.oriented_drive(ADAPTOR_THETA, ADAPTOR_CONTRAST, 'adapt CRF only')
-    M0 = np.zeros((z.size, z.size))
-    r = np.maximum(get_response_offline(dyn, z, M0, rectify=False)[:dyn.N_RF], 0).max()
-    return r ** 2 if kind == 'rate' else r
-
-
-def configure_noise(dyn, stim_gen, noise):
-    '''
-    Turns on noise (noise: see NOISE; loc 'output', 'membrane' or 'c') after theta_t is calibrated. Fano factor
-    F = rho^2 * s_ref (noise_reference_signal), so rho is the noise s.d. / mean of the most
-    strongly driven cRF neuron per bin. If rescale_theta, adds the noise variance of c under the
-    reference ensemble (response_tools.noise_theta_offset) to theta_t, so that the target is
-    the response covariance under that ensemble with the noise included (calibrated with seed + 1).
-    Returns a dict of what was set.
-    '''
-    kind, rho = noise['kind'], noise['rho']
-    s_ref = noise_reference_signal(dyn, stim_gen, kind)
-    fano = rho ** 2 * s_ref
-    dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0), loc=noise.get('loc', 'output'))
-    offset = np.zeros(dyn.frame.K)
-    if noise.get('rescale_theta', True):
-        # calibration draws from seed + 1, so its noise is independent of the adaptation run's
-        dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0) + 1, loc=noise.get('loc', 'output'))
-        offset = noise_theta_offset(dyn, stim_gen)
-        dyn.theta_t = dyn.theta_t + offset
-        dyn.set_noise(kind, fano=fano, bin_ms=noise.get('bin_ms', 1.0), seed=noise.get('seed', 0), loc=noise.get('loc', 'output'))
-    print(f"  noise: {kind} ({noise.get('loc', 'output')}), rho = {rho:g}, s_ref = {s_ref:.4g}, F = {fano:.4g}; theta_t offset "
-          f"mean {offset.mean():.4g} (min {offset.min():.4g}, max {offset.max():.4g}); "
-          f"theta_t now mean {dyn.theta_t.mean():.4g}")
-    return dict(kind=kind, rho=rho, s_ref=s_ref, fano=fano, theta_offset=offset)
 
 
 def run_adaptation_phase(dyn, stim_gen, cond):

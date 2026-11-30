@@ -4,7 +4,7 @@ noise_single_stimulus.py (exploratory)
 Does output noise on the principal cells keep the gains from collapsing under a single, constant
 adaptor? Noise: Poisson spike-count noise on what the principal cells transmit
 (simulation.V1Dynamics_Surround.set_noise, Eq. noise), configured as in
-adapt_single_stimulus.configure_noise: Fano factor F = rho^2 * s_ref, so rho is the noise
+response_tools.configure_noise: Fano factor F = rho^2 * s_ref, so rho is the noise
 s.d. / mean per 1 ms bin of the most strongly driven cRF neuron, and optionally theta_t is raised
 by the noise variance of c under the reference ensemble (response_tools.noise_theta_offset).
 
@@ -59,7 +59,7 @@ from simulation import Frame, V1Dynamics_Surround                       # noqa: 
 from stimuli import StimulusGenerator                                   # noqa: E402
 from tunings import V1Tunings                                           # noqa: E402
 from response_tools import (offline_gain_operator, get_response_offline,  # noqa: E402
-                            curve_peak_deg, to_steps, noisy_c_history)
+                            curve_peak_deg, to_steps, noisy_c_history, configure_noise)
 
 plt.style.use(os.path.join(REPO_ROOT, 'figures', 'paper.mplstyle'))
 
@@ -129,10 +129,10 @@ def calibrate_job(cfg):
 
 def _calibrate_job(cfg):
     dyn, stim_gen = build_model()
-    noise = dict(kind=cfg['kind'], rho=cfg['rho'], seed=SEED, rescale_theta=cfg['rescale'])
+    noise = dict(kind=cfg['kind'], rho=cfg['rho'], seed=SEED, theta_offset_scale=1.0 if cfg['rescale'] else 0.0)
     t0 = time.time()
     with contextlib.redirect_stdout(io.StringIO()) as log:
-        info = ASS.configure_noise(dyn, stim_gen, noise)
+        info = configure_noise(dyn, stim_gen, noise)
     msg = [l.strip() for l in log.getvalue().splitlines() if l.strip().startswith('noise:')]
     print(f"[calibrate {cfg['name']}] {msg[-1]} ({time.time() - t0:.0f} s)", flush=True)
     return cfg['name'], dict(s_ref=float(info['s_ref']), fano=float(info['fano']),
@@ -575,8 +575,8 @@ def steady_job(cfg):
     noisy = cfg['kind'] != 'none'
     if noisy:
         with contextlib.redirect_stdout(io.StringIO()):
-            info = ASS.configure_noise(dyn, stim_gen, dict(kind=cfg['kind'], rho=cfg['rho'], seed=SEED,
-                                                           rescale_theta=cfg['rescale']))
+            info = configure_noise(dyn, stim_gen, dict(kind=cfg['kind'], rho=cfg['rho'], seed=SEED,
+                                                       theta_offset_scale=1.0 if cfg['rescale'] else 0.0))
     K, N_RF, W = dyn.frame.K, dyn.N_RF, dyn.frame.W
     z = stim_gen.oriented_drive(ASS.ADAPTOR_THETA, ASS.ADAPTOR_CONTRAST, 'adapt CRF only')
     n_chunk = to_steps(CHUNK_MS, dyn.dt)

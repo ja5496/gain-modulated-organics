@@ -41,7 +41,8 @@ from scipy.optimize import curve_fit
 from simulation import Frame, V1Dynamics_Surround
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
-from response_tools import get_response_offline, offline_gain_operator, settled_surround_msg, to_steps
+from response_tools import (get_response_offline, offline_gain_operator, settled_surround_msg, to_steps,
+                            configure_noise, DEFAULT_NOISE)
 import Analytic_responses as AR
 
 # ---- Durations (ms, the units of the model's time constants) ----
@@ -64,6 +65,11 @@ CRF_IDX    = 0                     # Index of cRF (arbitrary; sets are symmetric
 CRF_SLICE  = slice(CRF_IDX * N_RF, (CRF_IDX + 1) * N_RF)
 FRAME_PATH = os.path.join(REPO_ROOT, "data/frames/N13_mercedes_K182_Frame.csv")
 TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covariance_low_c.csv")
+
+# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current c with
+# theta_t raised by 0.625 x the noise offset). None is the noise-free model.
+NOISE = DEFAULT_NOISE
+STIMULUS_SEED = 0               # seeds the random stimulus ensembles (np.random)
 
 ENSEMBLE_CONTRAST    = 0.8       # contrast of the adaptation ensembles (baseline & adaptor)
 PROBE_CONTRAST       = 0.8
@@ -289,6 +295,7 @@ def fit_gaussian_tuning(curve, angles_deg):
 
 
 if __name__ == "__main__":
+    np.random.seed(STIMULUS_SEED)
 
     print("Initializing tunings, frame, and dynamics...")
     tunings = V1Tunings(N=N_RF)
@@ -313,6 +320,8 @@ if __name__ == "__main__":
     print(f"  kappa = {kappa:.4f} (cRF response power, "
           f"'{ADAPT_LOCATION_FOR_COND[UNIFORM_COND]}' vs 'adapt CRF only')")
     dyn.calibrate_theta_t(C_zz_uniform=target_cov, uniform_target=True)
+    if NOISE is not None:
+        configure_noise(dyn, stim_gen, NOISE)
 
     print("Settling the surround's non-adapting normalization signal (no delay)...")
     flat = stim_gen.oriented_drive(0.0, 0.0, 'no adaptation')   # blank screen: the fixed baseline everywhere

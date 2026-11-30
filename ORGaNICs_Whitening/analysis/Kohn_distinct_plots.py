@@ -21,6 +21,7 @@ from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from simulation import Frame, V1Dynamics_Surround
 from response_tools import (get_response_offline, offline_gain_operator, settled_surround_msg, to_steps,
+                            configure_noise, DEFAULT_NOISE,
                             curve_peak_deg)
 
 # ---- Durations (ms, the units of the model's time constants) ----
@@ -42,6 +43,10 @@ N_RF, N_SETS = 13, 6
 FRAME_PATH = os.path.join(REPO_ROOT, "data/frames/N13_mercedes_K182_Frame.csv")
 TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covariance_low_c.csv")
 TUNING_WIDTH = 0.75
+
+# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current c with
+# theta_t raised by 0.625 x the noise offset). None is the noise-free model.
+NOISE = DEFAULT_NOISE
 
 ADAPTOR_THETA = np.pi / 2       # radians: midway between neurons 6 (83.08 deg) and 7 (96.92 deg)
 ADAPTOR_CONTRAST = 1.0
@@ -75,6 +80,8 @@ if __name__ == "__main__":
 
     print("Calibrating theta_t...")
     dyn.calibrate_theta_t(C_zz_uniform=dyn.uniform_target_covariance, uniform_target=True)
+    if NOISE is not None:
+        configure_noise(dyn, stim_gen, NOISE)
 
     print("Settling the surround's signal under the flat baseline (no delay)...")
     baseline = stim_gen.oriented_drive(0.0, 0.0, 'no adaptation')   # blank screen: the fixed baseline everywhere
