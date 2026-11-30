@@ -529,3 +529,74 @@ seed); no uncertainty estimates across seeds yet.
 - Caveat: the noise term dominates $\boldsymbol{\theta}_t$ (71 % of the mean with `mid_c`, 94 % with
   `low_c`; up to 390× the noise-free value along single directions). $\boldsymbol{\delta}$ is computed at
   contrast 0.8; how the `low_c` and `mid_c` target files were generated is not documented.
+
+## Power-law breakdown section: Figures 1 and 2 (`analysis/power_law.py`)
+
+Script: `analysis/power_law.py` (simulation, analysis, saving). Figures:
+`figures/fig_power_law_circuit.py` (Figure 1), `figures/fig_power_law_breakdown.py` (Figure 2); the
+script draws both at the end, and `--plot` redraws them from the saved results. Outputs:
+`results/power_law/` (`power_law.npz`, `params.json` with git commit, seeds and date).
+
+### Environments
+
+Six von Mises orientation environments, folded mod $\pi$, peaks every 30°:
+
+| env | peak | $\kappa$ |
+|---|---|---|
+| A | 30° | 6 |
+| B | 90° | 3 |
+| C | 150° | 1.5 |
+| D | 0° | 8 |
+| E | 60° | 1 |
+| F | 120° | 4.5 |
+
+A–C are the original Fig. 4 environments and remain the set used by the analytic companion scripts
+(`ENVIRONMENTS_ABC`). Power-law test:
+- all 15 pairs × 13 probes at the neuron preferences (195 points, $\log_{10}$ ratios from −2.7 to 2.8)
+- no-intercept fits over all points and over $|\log_{10} p_X/p_Y| \le 1$ (142 points)
+
+### Figure 1 (power law produced by adaptation)
+
+**(b) Covariance homeostasis.**
+- Circuit: `V1Dynamics_Surround` with the default noise ("Poisson noise in the adaptation current")
+  and targets.
+- Adaptation: each environment separately from rest, for 4.2 s, with small gratings at contrast 1
+  held 30 ms each.
+- Probing: gains frozen, then large gratings at contrast 0.8 via the closed-form fixed point.
+- Measure: cRF magnitude $\|\lfloor y\rfloor^2\|$.
+- Seeds: stimulus 0, noise 0.
+- Reproducibility check: restricted to the A–C pairs, the run reproduces the noise section's values
+  ($\beta = -0.145$, $R^2 = 0.853$ over all points; $-0.166$, $0.766$ within one decade).
+
+**(c) Firing-rate homeostasis.**
+- Rule: $\tau_g\,dg_n/dt = \lfloor y_n\rfloor^2 - \theta$, $W_{yv} = I$, $\theta = 0.3\,m_0$.
+- State: converged, from the averaged gain dynamics (`power_law_equalization.solve_equalization`).
+- Single receptive field, contrast 0.8 for adaptation and probes, noise-free.
+- This differs from (b) in protocol and convergence state.
+
+### Figure 2 (exact power law in the effective drive, after normalization)
+
+- **Drive:** $A = Cp^\beta$ with $\beta = -0.31$, and $C$ set so that the rarest probe is unadapted.
+- **Normalization:** a large probe covers 6 receptive fields; a share $s$ of the pool is adapted.
+
+$$
+R = \frac{A}{\sqrt{\sigma^2 + (6-k)A_0^2 + kA^2}}, \qquad k = \frac{s(\sigma^2 + 6A_0^2)}{A_0^2},
+$$
+
+with $A_0 = 0.327$ and $\sigma = 0.15$. The derivation is in `docs/power_law_normalization.md`.
+
+### Results
+
+| | $\beta$ (all) | $R^2$ (all) | $\beta$ ($\lvert x\rvert\le1$) | $R^2$ ($\lvert x\rvert\le1$) |
+|---|---|---|---|---|
+| covariance homeostasis | −0.147 | 0.833 | −0.171 | 0.593 |
+| firing-rate homeostasis | −0.227 | 0.903 | −0.302 | 0.877 |
+
+| adapted share | 20% | 40% | 60% | 80% | 95% |
+|---|---|---|---|---|---|
+| $\beta_\text{after}/\beta_\text{before}$ | 0.967 | 0.920 | 0.849 | 0.710 | 0.403 |
+| $R^2$ | 1.000 | 0.998 | 0.992 | 0.976 | 0.920 |
+
+- Single run (one noise seed and one stimulus seed); no uncertainty across seeds yet.
+- Runtime 97 s.
+- Gains $\ge 0$ was asserted for every environment.

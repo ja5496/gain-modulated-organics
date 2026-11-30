@@ -1,0 +1,93 @@
+'''
+fig_power_law_breakdown.py - Figure 2 of the power-law-breakdown section: an exact power law in the
+effective drive, A = C p^beta, after normalization, as a function of the adapted share of the
+normalization pool (closed form, docs/power_law_normalization.md).
+
+a  Response relative to the most common stimulus, R(p)/R(p_max), vs stimulus probability density:
+   no normalization (black) and after normalization for five adapted shares (RdYlBu_r).
+b  Power-law test for the six environments at a low, medium and high adapted share (colours as in a)
+   against the original power law (black line).
+c  Exponent after / before normalization (circles, solid) and R^2 of the fit (squares, dashed), both
+   over all points, at the five adapted shares of a.
+
+Input:  results/power_law/power_law.npz (analysis/power_law.py)
+Output: results/power_law/figures/fig_power_law_breakdown.{pdf,png}
+Run from ORGaNICs_Whitening/:  python figures/fig_power_law_breakdown.py [results dir]
+'''
+
+import os
+import sys
+
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.patheffects as pe
+from matplotlib.ticker import FixedLocator, NullLocator, ScalarFormatter, MaxNLocator
+from _style import REPO_ROOT, DOUBLE_COL, MM, COLORS, panel_letters, save
+from fig_power_law_circuit import check_ticks, MAX_TICKS, LETTER_SIZE
+
+CMAP = plt.colormaps['RdYlBu_r']
+OUTLINE = [pe.Stroke(linewidth=1.8, foreground='0.35'), pe.Normal()]   # keeps the pale middle colour visible
+
+
+def draw(d):
+    shares = d['nb_shares']
+    share_color = {round(float(s), 6): CMAP(i / (len(shares) - 1)) for i, s in enumerate(shares)}
+    beta = float(d['nb_beta'])
+    fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=(DOUBLE_COL, 55 * MM), constrained_layout=True)
+
+    # a
+    p = d['nb_p']
+    ax_a.loglog(p, d['nb_no_norm'], color='black', lw=1.0, label='No normalization')
+    for s, curve in zip(shares, d['nb_curves']):
+        ax_a.loglog(p, curve, color=share_color[round(float(s), 6)], lw=1.1, path_effects=OUTLINE,
+                    label=f'{s:.0%} adapted')
+    ax_a.yaxis.set_major_locator(FixedLocator([1, 2, 4, 8]))
+    ax_a.yaxis.set_minor_locator(NullLocator())
+    ax_a.yaxis.set_major_formatter(ScalarFormatter())
+    ax_a.set_xlabel('Stimulus probability density $p$ (rad$^{-1}$)')
+    ax_a.set_ylabel(r'$R(p)\,/\,R(p_\max)$')
+    ax_a.legend(loc='upper right', fontsize=5)
+
+    # b
+    x = d['nb_x']
+    ax_b.axhline(0, color=COLORS['reference'], lw=0.4, zorder=0)
+    ax_b.axvline(0, color=COLORS['reference'], lw=0.4, zorder=0)
+    xs = np.array([x.min(), x.max()])
+    ax_b.plot(xs, beta * xs, color='black', lw=1.0, zorder=2)
+    for s in d['nb_scatter_shares']:
+        i = int(np.argmin(np.abs(shares - s)))
+        ax_b.scatter(x, d['nb_y'][i], s=5, color=share_color[round(float(shares[i]), 6)], edgecolors='0.3',
+                     linewidths=0.2, zorder=3)
+    ax_b.xaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, integer=True, symmetric=True))
+    ax_b.yaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, steps=[1, 2, 2.5, 5, 10]))
+    ax_b.set_xlabel(r'$\log_{10}[p_X/p_Y]$')
+    ax_b.set_ylabel(r'$\log_{10}[R_X/R_Y]$')
+
+    # c
+    summ = d['nb_summary']
+    ax_c.plot(summ[:, 0], summ[:, 1], color='black', lw=1.0, zorder=2, label=r'$\beta_\mathrm{after}/\beta_\mathrm{before}$')
+    ax_c.plot(summ[:, 0], summ[:, 2], color='black', lw=1.0, ls=(0, (3, 1.5)), zorder=2, label='$R^2$')
+    for s, br, r2 in summ:
+        c = share_color[round(float(s), 6)]
+        ax_c.plot(s, br, 'o', ms=5, color=c, mec='0.3', mew=0.4, zorder=3)
+        ax_c.plot(s, r2, 's', ms=4.5, color=c, mec='0.3', mew=0.4, zorder=3)
+    ax_c.set_xlim(0, 1)
+    ax_c.set_ylim(0, 1.05)
+    ax_c.set_xticks([0, 0.5, 1])
+    ax_c.set_yticks([0, 0.5, 1])
+    ax_c.set_xlabel('Adapted share of the normalization pool')
+    ax_c.set_ylabel('Power law preserved')
+    ax_c.legend(loc='lower left', fontsize=7, handlelength=2.2)
+
+    panel_letters([ax_a, ax_b, ax_c], x=-0.24, fontsize=LETTER_SIZE)
+    check_ticks(fig)
+    return fig
+
+
+def main(results_dir=os.path.join(REPO_ROOT, 'results', 'power_law')):
+    d = np.load(os.path.join(results_dir, 'power_law.npz'))
+    return save(draw(d), os.path.join(results_dir, 'figures'), 'fig_power_law_breakdown')
+
+
+if __name__ == '__main__':
+    print('\n'.join(main(*sys.argv[1:2])))

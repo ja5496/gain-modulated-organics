@@ -1,33 +1,47 @@
 """
-Dario_plots.py
+power_law.py (formerly Dario_plots.py)
 
-Replicates mouse V1 adaptation experiments using adaptive ORGaNICs.
+Power law of adaptation (Tring, Dipoppa & Ringach 2023 [CITATION NEEDED]) and its breakdown under
+normalization, for the power-law-breakdown section. Six von Mises orientation environments
+(ENVIRONMENTS, folded mod pi; A-C are the three of the original Fig. 4). Writes
+results/power_law/power_law.npz and params.json, then draws two figures from them:
 
-Figure 1: Adaptation to three orientation environments A, B, C - von Mises distributions with
-peaks evenly spaced in orientation and different widths (see ENVIRONMENTS). Panels: the stimulus
-orientation distributions and the power-law test of Tring, Dipoppa &
-Ringach (2023, Nat. Commun., "A power law describes the magnitude of adaptation in neural
-populations of primary visual cortex") - log ratio of population response magnitudes between
-two environments vs. log ratio of the stimulus probabilities. A companion figure zooms the power
-law to |log10 P ratio| <= RESTRICTED_FIT_RANGE.
+Figure 1 (figures/fig_power_law_circuit.py): the power law produced by adaptation in the circuit.
+  a  the six environments
+  b  covariance homeostasis: V1Dynamics_Surround (default noise, raised targets) adapted to each
+     environment for ADAPTATION_DURATION with small gratings at ADAPT_CONTRAST, then probed with large
+     gratings at PROBE_CONTRAST (gains frozen, closed-form fixed point); magnitude ||floor(y)^2||
+  c  firing-rate homeostasis (floor(y)^2 equalized at theta = RATE_HOMEOSTASIS_THETA m0, W_yv = I):
+     converged state of the averaged gain dynamics, solved by power_law_equalization.py (single RF,
+     contrast 0.8, noise-free); magnitude ||floor(y)^2||
+Figure 2 (figures/fig_power_law_breakdown.py): an exact power law in the effective drive,
+  A = C p^NORMATIVE_BETA (rarest probe unadapted), passed through normalization, closed form
+  (docs/power_law_normalization.md). A large probe covers N_SETS RFs; a share s of the normalization
+  pool is adapted: R = A / sqrt(sigma^2 + (N_SETS - k) A0^2 + k A^2), k = s (sigma^2 + N_SETS A0^2) / A0^2.
 
-Figure 3: Contrast response functions after adapting to low/medium/high contrast ensembles.
+Run from ORGaNICs_Whitening/:
+    python analysis/power_law.py            # simulate (6 x ADAPTATION_DURATION), save, draw
+    python analysis/power_law.py --smoke    # 300-ms adaptation, saved to results/power_law_smoke/
+    python analysis/power_law.py --plot     # redraw from the saved results
 
-Both figures run on V1Dynamics_Surround (the unified normalization+whitening+surround engine):
-adaptation and probing use the full population (cRF + surround, 'adapt CRF and surround'), and
-analysis is restricted to the cRF block since all other blocks are statistically redundant
-copies under that adapt_location.
+Figure 3 (Dario_fig3, not run by default): contrast response functions after adaptation to
+low/medium/high contrast ensembles.
 """
 
+import argparse
+import datetime
+import itertools
+import json
 import os
 import sys
+import time
+
+for _var in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_var, '2')   # do not use every core
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
-from matplotlib.offsetbox import AnchoredOffsetbox, DrawingArea, HPacker, TextArea, VPacker
-from matplotlib.ticker import MultipleLocator
 from tqdm import tqdm
 from scipy.linalg import block_diag
 from scipy.special import i0
@@ -61,15 +75,23 @@ STIMULUS_SEED = 0               # seeds the random stimulus ensembles (np.random
 ADAPT_LOC = 'adapt CRF only'   # no spatial cRF/surround distinction in these experiments
 ADAPT_CONTRAST = 1.0
 PROBE_CONTRAST = 0.8
-# Figure 1 orientation environments, all von Mises with peaks evenly spaced 60° apart:
-# name -> (peak orientation in degrees, concentration kappa)
-ENVIRONMENTS = {'A': (30.0, 6.0),    # tall and skinny
-                'B': (90.0, 3.0),    # in between
-                'C': (150.0, 1.5)}   # short and wide
+# Orientation environments, von Mises (folded mod pi) with peaks every 30 deg and one width each:
+# name -> (peak orientation in degrees, concentration kappa). A-C are the original Fig. 4
+# environments, kept as ENVIRONMENTS_ABC for power_law_equalization.py / power_law_normalization.py.
+ENVIRONMENTS = {'A': (30.0, 6.0), 'B': (90.0, 3.0), 'C': (150.0, 1.5),
+                'D': (0.0, 8.0), 'E': (60.0, 1.0), 'F': (120.0, 4.5)}
+ENVIRONMENTS_ABC = {k: ENVIRONMENTS[k] for k in 'ABC'}
+PAIRS = list(itertools.combinations(ENVIRONMENTS, 2))   # environment pairs (X, Y) of the power-law test
+RATE_HOMEOSTASIS_THETA = 0.3   # firing-rate homeostasis target, theta / m0 (m0: unadapted mean rate, uniform env)
+NORMATIVE_BETA = -0.31         # exponent of the power law imposed on the effective drive (Figure 2)
+ADAPTED_SHARES = (0.2, 0.4, 0.6, 0.8, 0.95)   # adapted shares of the normalization pool (Figure 2a, c)
+SCATTER_SHARES = (0.2, 0.6, 0.95)             # low / medium / high (Figure 2b)
+SMOKE_DURATION = 300.0         # ms, adaptation length of --smoke runs
+RESULTS_DIR = os.path.join(REPO_ROOT, 'results', 'power_law')
 
 PROBE_RES = 13                 # probe orientations; keep a multiple of N_RF so probes land on neuron preferences
 RATE_FLOOR = 1e-3              # responses below this (log10 = -3) are treated as zero (excluded from the log moments)
-RESTRICTED_FIT_RANGE = 1.0     # Figure 1's dotted power-law fit uses only points with |log10 P ratio| <= this
+RESTRICTED_FIT_RANGE = 1.0     # the restricted power-law fit uses only points with |log10 P ratio| <= this
 
 
 def offline_gain_operator(dyn, state):
@@ -113,32 +135,6 @@ def fit_power_law(log_p_ratio, log_r_ratio):
     return beta, r_squared
 
 
-def add_pair_legend(ax, pairs, pair_styles, env_colors, alpha=1.0, markersize=8, loc='lower left', fontsize=12):
-    '''Legend for the X / Y environment pairs (pair_styles: (X, Y) -> (marker color, marker shape))
-    with each environment letter in its own color. A matplotlib legend label is a single-colored
-    Text, so each row is assembled from offsetbox pieces instead: marker, X, " / ", Y.'''
-    def letter(env):
-        return TextArea(env, textprops=dict(color=env_colors[env], fontsize=fontsize, fontweight='bold'))
-
-    rows = []
-    for X, Y in pairs:
-        color, shape = pair_styles[(X, Y)]
-        width, height = markersize + 10, markersize + 4
-        marker = DrawingArea(width, height)
-        marker.add_artist(Line2D([width / 2], [height / 2], marker=shape, color=color, alpha=alpha,
-                                 markersize=markersize, linestyle='none'))
-        label = HPacker(children=[letter(X), TextArea(' / ', textprops=dict(fontsize=fontsize)), letter(Y)],
-                        align='baseline', pad=0, sep=0)
-        rows.append(HPacker(children=[marker, label], align='center', pad=0, sep=6))
-    title = TextArea('X / Y', textprops=dict(fontsize=fontsize))
-    box = VPacker(children=[title, VPacker(children=rows, align='left', pad=0, sep=4)],
-                  align='center', pad=0, sep=6)
-    legend = AnchoredOffsetbox(loc=loc, child=box, pad=0.5, borderpad=0.6, frameon=True)
-    legend.patch.set_boxstyle('round,pad=0,rounding_size=0.2')
-    legend.patch.set_edgecolor('0.8')
-    ax.add_artist(legend)
-
-
 def calc_moments(responses):
     '''Calculates base-10 log mean and log variance of the data for comparison with Dario's results'''
     N = responses.shape[0]
@@ -155,133 +151,6 @@ def calc_moments(responses):
     variance = np.nanvar(log_r, axis=0)
 
     return mu, variance
-
-
-def Dario_fig1(dyn, stim_gen):
-    """Figure 1: adaptation to three von Mises orientation environments A, B, C (ENVIRONMENTS:
-    same shape family, different peak orientations and widths). Left: stimulus orientation
-    distributions. Right: power-law test of Tring, Dipoppa & Ringach (2023) - log10 ratio of
-    population response magnitudes (l2 norm of the response vector) between two environments X, Y
-    vs. log10 ratio of the stimulus probabilities, fit by a line without intercept
-    (r_X/r_Y = (p_X/p_Y)^beta, pooled over pairs) - over all points (solid) and over only points
-    with |log10 P ratio| <= RESTRICTED_FIT_RANGE (dotted). A second figure repeats the power-law
-    panel with only those points and the dotted fit. Only the cRF block is analyzed."""
-    print(' ----------- FIGURE 1 -----------')
-    # Probe exactly at the neuron preferences (np.linspace(0, pi, N_RF, endpoint=False), as in
-    # stimuli); 180° is excluded since it's the same orientation as 0°
-    probe_angles = np.linspace(0, np.pi, PROBE_RES, endpoint=False)
-
-    print("\n--- Running Adaptation Stage ---")
-    final_states = {}
-    for env, (center_deg, kappa) in ENVIRONMENTS.items():
-        print(f"Adapting to environment {env} (von Mises, peak {center_deg:g}°, kappa {kappa:g})...")
-        dyn.run_simulation(stim_gen.generate_surround_ensembles(ADAPT_LOC, von_mises=True, von_mises_center=center_deg,
-                                                                von_mises_kappa=kappa, duration=STIMULUS_STEPS))
-        final_states[env] = dyn.last_state
-
-    # --- Probe Stage: gains frozen at each adapted state, probed with the offline fixed point
-    # (cRF block only) ---
-    print("\n--- Running Probe Stage ---")
-    resp = {env: probe_responses(dyn, stim_gen, offline_gain_operator(dyn, state), probe_angles, PROBE_CONTRAST)
-            for env, state in final_states.items()}
-
-    # Response magnitude = l2 norm of each probe's population response vector (as in Tring et al.)
-    magnitude = {env: np.linalg.norm(r, axis=0) for env, r in resp.items()}
-
-    # Probabilities are the densities the adaptation streams were actually drawn from
-    prob = {env: von_mises_orientation_density(probe_angles, np.deg2rad(center_deg), kappa)
-            for env, (center_deg, kappa) in ENVIRONMENTS.items()}
-    # (X, Y); swapping X and Y mirrors a pair through the origin
-    pairs = [('A', 'B'), ('A', 'C'), ('B', 'C')]
-    log_p_ratio = {(X, Y): np.log10(prob[X] / prob[Y]) for X, Y in pairs}
-    log_r_ratio = {(X, Y): np.log10(magnitude[X] / magnitude[Y]) for X, Y in pairs}
-
-    # Power law r_X/r_Y = (p_X/p_Y)^beta, pooled over pairs: once over all points, once over only
-    # the points within RESTRICTED_FIT_RANGE on the probability-ratio axis
-    x_all = np.concatenate([log_p_ratio[pair] for pair in pairs])
-    y_all = np.concatenate([log_r_ratio[pair] for pair in pairs])
-    beta, r_squared = fit_power_law(x_all, y_all)
-    in_range = np.abs(x_all) <= RESTRICTED_FIT_RANGE
-    beta_in, r_squared_in = fit_power_law(x_all[in_range], y_all[in_range])
-    print(f"Power law (no intercept, pooled over {len(pairs)} pairs): beta = {beta:.3f}, R^2 = {r_squared:.3f}")
-    print(f"  |log10 P ratio| <= {RESTRICTED_FIT_RANGE:g} only ({in_range.sum()}/{in_range.size} points): "
-          f"beta = {beta_in:.3f}, R^2 = {r_squared_in:.3f}")
-
-    # --- Figure ---
-    fig, (ax_dist, ax_pow) = plt.subplots(1, 2, figsize=(13, 5.5))
-    fig_in, ax_pow_in = plt.subplots(figsize=(6.5, 5.5))   # power law zoomed to RESTRICTED_FIT_RANGE
-    colors = {'A': '#4169E1', 'B': '#D2042D', 'C': '#B8860B'}   # royal blue, cherry red, dark yellow
-    pair_styles = {('A', 'B'): ('#6A3D9A', 'o'), ('A', 'C'): ('#0F6B2F', 's'),   # purple circles, green squares,
-                   ('B', 'C'): ('#E07000', '^')}                                  # orange triangles
-    point_alpha = 1.0
-    point_size = 110   # scatter marker area (pt^2)
-    lw = 3
-    fs_label = 24
-    fs_ticks = 16
-    axis_lw = 1.5
-    for ax in (ax_dist, ax_pow, ax_pow_in):
-        for spine in ax.spines.values():
-            spine.set_linewidth(axis_lw)
-
-    # Left: stimulus orientation distributions, each labeled with its letter right above its peak
-    ax = ax_dist
-    theta_fine = np.linspace(0, np.pi, 721)
-    per_degree = np.pi / 180
-    for env, (center_deg, kappa) in ENVIRONMENTS.items():
-        center = np.deg2rad(center_deg)
-        ax.plot(np.degrees(theta_fine), von_mises_orientation_density(theta_fine, center, kappa) * per_degree,
-                color=colors[env], lw=lw)
-        peak = von_mises_orientation_density(center, center, kappa) * per_degree
-        ax.annotate(env, (center_deg, peak), xytext=(0, 6), textcoords='offset points', ha='center', va='bottom',
-                    color=colors[env], fontsize=20, fontweight='bold')
-    ax.set_xlabel('Stimulus orientation (°)', fontsize=fs_label)
-    ax.set_ylabel('Probability', fontsize=fs_label)
-    ax.set_xlim(0, 180)
-    ax.set_ylim(0, ax.get_ylim()[1] * 1.15)   # headroom for the peak letters
-    ax.set_xticks([0, 90, 180])
-    ax.set_yticks([])
-    ax.tick_params(axis='x', length=0, labelsize=fs_ticks)
-
-    def draw_power_law(ax, fits, x_limit=np.inf):
-        '''Log response-magnitude ratio vs log probability ratio, one marker per probe orientation,
-        keeping only points with |log10 P ratio| <= x_limit. fits: (beta, R^2, x endpoints, line kwargs).'''
-        ax.axhline(0, color='lightgray', lw=1, zorder=0)
-        ax.axvline(0, color='lightgray', lw=1, zorder=0)
-        for X, Y in pairs:
-            color, marker = pair_styles[(X, Y)]
-            keep = np.abs(log_p_ratio[(X, Y)]) <= x_limit
-            ax.scatter(log_p_ratio[(X, Y)][keep], log_r_ratio[(X, Y)][keep], color=color, alpha=point_alpha,
-                       marker=marker, s=point_size, edgecolors='white', linewidths=1, zorder=3)
-        fit_lines = [ax.plot(x_fit, b * x_fit, color='#333333', zorder=2,
-                             label=fr'$\beta = {b:.2f}$, $R^2 = {r2:.2f}$', **line_kwargs)[0]
-                     for b, r2, x_fit, line_kwargs in fits]
-        ax.set_xlabel(r'$\log_{10}\,[P_X(\theta)\,/\,P_Y(\theta)]$', fontsize=fs_label)
-        ax.set_ylabel(r'$\log_{10}\,[r_X(\theta)\,/\,r_Y(\theta)]$', fontsize=fs_label)
-        ax.xaxis.set_major_locator(MultipleLocator(1))   # a tick label at every integer
-        # Three y ticks symmetric about 0: the largest one-significant-figure value inside both y limits
-        y_extent = min(abs(lim) for lim in ax.get_ylim())
-        decade = 10 ** np.floor(np.log10(y_extent))
-        y_tick = np.floor(y_extent / decade + 1e-9) * decade
-        ax.set_yticks([-y_tick, 0, y_tick])
-        ax.set_yticklabels([f'−{y_tick:g}', '0', f'{y_tick:g}'])
-        ax.tick_params(labelsize=fs_ticks, width=axis_lw)
-        add_pair_legend(ax, pairs, pair_styles, colors, alpha=point_alpha, markersize=np.sqrt(point_size),
-                        loc='lower left')
-        ax.legend(handles=fit_lines, loc='upper right', fontsize=14)
-
-    # Right: all points with both fits; the restricted fit is drawn only over the range it was fit on
-    x_fit = np.array([x_all.min(), x_all.max()])
-    x_fit_in = np.clip(x_fit, -RESTRICTED_FIT_RANGE, RESTRICTED_FIT_RANGE)
-    fit_all = (beta, r_squared, x_fit, dict(lw=2))
-    fit_in = (beta_in, r_squared_in, x_fit_in, dict(lw=2.5, ls=':'))
-    draw_power_law(ax_pow, [fit_all, fit_in])
-    fig.tight_layout()
-
-    # Separate figure: only the points within RESTRICTED_FIT_RANGE, with their (dotted) fit
-    draw_power_law(ax_pow_in, [fit_in], x_limit=RESTRICTED_FIT_RANGE)
-    fig_in.tight_layout()
-
-    plt.show()
 
 
 def Dario_fig3(dyn, stim_gen):
@@ -306,7 +175,7 @@ def Dario_fig3(dyn, stim_gen):
     state_lo = dyn.last_state
 
     probe_contrasts   = np.logspace(np.log10(0.04), np.log10(1.0), 20)
-    probe_angles_fig3 = np.linspace(0, np.pi, PROBE_RES, endpoint=False)   # neuron preferences (see Dario_fig1)
+    probe_angles_fig3 = np.linspace(0, np.pi, PROBE_RES, endpoint=False)   # neuron preferences (see breakdown_section)
 
     conditions = [
         ('Low',    'green', state_lo),
@@ -360,26 +229,200 @@ def Dario_fig3(dyn, stim_gen):
     plt.show()
 
 
-if __name__ == "__main__":
+# =============================================================================================
+# Power-law breakdown section: computations
+# =============================================================================================
+
+def environment_densities(angles):
+    '''Probability density of every environment in ENVIRONMENTS at the given orientations.'''
+    return {e: von_mises_orientation_density(angles, np.deg2rad(c), k) for e, (c, k) in ENVIRONMENTS.items()}
+
+
+def pooled_log_ratios(P, R, pairs=None):
+    '''log10 p_X/p_Y and log10 R_X/R_Y at every probe, pooled over environment pairs.'''
+    pairs = PAIRS if pairs is None else pairs
+    x = np.concatenate([np.log10(P[X] / P[Y]) for X, Y in pairs])
+    y = np.concatenate([np.log10(R[X] / R[Y]) for X, Y in pairs])
+    return x, y
+
+
+def power_law_fits(x, y):
+    '''No-intercept fits over all points and over |x| <= RESTRICTED_FIT_RANGE.'''
+    beta, r2 = fit_power_law(x, y)
+    keep = np.abs(x) <= RESTRICTED_FIT_RANGE
+    beta_in, r2_in = fit_power_law(x[keep], y[keep])
+    return dict(beta=beta, r2=r2, beta_in=beta_in, r2_in=r2_in, n=int(x.size), n_in=int(keep.sum()))
+
+
+def covariance_homeostasis(dyn, stim_gen, probe_angles):
+    '''Adapt the circuit (covariance homeostasis) to each environment from rest, freeze the gains and
+    probe with large gratings at the neuron preferences. Returns the cRF magnitudes ||floor(y)^2||
+    and the adapted cRF gains per environment.'''
+    R, g_cRF = {}, {}
+    for env, (center_deg, kappa) in ENVIRONMENTS.items():
+        t0 = time.time()
+        dyn.run_simulation(stim_gen.generate_surround_ensembles(ADAPT_LOC, von_mises=True, von_mises_center=center_deg,
+                                                                von_mises_kappa=kappa, duration=STIMULUS_STEPS))
+        state = dyn.last_state
+        R[env] = np.linalg.norm(probe_responses(dyn, stim_gen, offline_gain_operator(dyn, state), probe_angles,
+                                                PROBE_CONTRAST), axis=0)
+        g_cRF[env] = dyn.unpack_state(state)['g_cRF'].copy()
+        assert np.all(g_cRF[env] >= 0)
+        print(f"  environment {env} (peak {center_deg:g} deg, kappa {kappa:g}): {time.time() - t0:.0f} s, "
+              f"{int(np.sum(g_cRF[env] > 1e-3))}/{g_cRF[env].size} cRF gains > 1e-3")
+    return R, g_cRF
+
+
+def rate_homeostasis():
+    '''Firing-rate homeostasis: floor(y)^2 equalized at theta = RATE_HOMEOSTASIS_THETA m0 (W_yv = I),
+    converged state of the averaged gain dynamics (power_law_equalization.solve_equalization; single
+    RF, contrast 0.8, noise-free). Returns magnitudes ||floor(y)^2|| at the probes and diagnostics.'''
+    import power_law_equalization as PE
+    drive = PE.make_drive()
+    grid = PE.stimulus_grid()
+    Z, Zp = drive(grid), drive(PE.PROBES)
+    m0 = PE.unadapted_mean_rate(Z, np.full(grid.size, 1.0 / grid.size), 1, 2)
+    R, worst_kkt, pinned = {}, 0.0, {}
+    for env, w in environment_densities(grid).items():
+        h, _, kkt = PE.solve_equalization(Z, w / w.sum(), RATE_HOMEOSTASIS_THETA * m0, 1, 2)
+        R[env] = np.linalg.norm(PE.rates(h, Zp, 1, 2), axis=0)
+        worst_kkt = max(worst_kkt, kkt['free_resid'], max(0.0, kkt['pinned_excess']))
+        pinned[env] = int(np.sum(h >= 1))
+    return R, dict(m0=m0, theta=RATE_HOMEOSTASIS_THETA * m0, worst_kkt_residual=worst_kkt, pinned_gains=pinned)
+
+
+def normalization_breakdown(A0, sigma, P):
+    '''Figure 2 (closed form): an exact power law A = C p^beta in the effective drive (C: the rarest
+    probe is unadapted) after normalization, for adapted shares of the pool.'''
+    beta = NORMATIVE_BETA
+    p_min = min(v.min() for v in P.values())
+    p_max = max(v.max() for v in P.values())
+    C = A0 * p_min ** abs(beta)
+
+    def normalized(A, share):
+        k = share * (sigma ** 2 + N_SETS * A0 ** 2) / A0 ** 2        # adapted weight of the pool
+        assert 0 <= k <= N_SETS
+        return A / np.sqrt(sigma ** 2 + (N_SETS - k) * A0 ** 2 + k * A ** 2)
+
+    p = np.logspace(np.log10(p_min), np.log10(p_max), 300)
+    curves = np.array([normalized(C * p ** beta, s) / normalized(C * p_max ** beta, s) for s in ADAPTED_SHARES])
+    x, _ = pooled_log_ratios(P, {e: C * P[e] ** beta for e in P})
+    y = np.array([pooled_log_ratios(P, {e: normalized(C * P[e] ** beta, s) for e in P})[1] for s in ADAPTED_SHARES])
+    summary = []
+    for s, ys in zip(ADAPTED_SHARES, y):
+        f = power_law_fits(x, ys)
+        summary.append((s, f['beta'] / beta, f['r2']))
+    return dict(nb_p=p, nb_no_norm=(p / p_max) ** beta, nb_curves=curves, nb_x=x, nb_y=y, nb_shares=np.array(ADAPTED_SHARES),
+                nb_scatter_shares=np.array(SCATTER_SHARES), nb_summary=np.array(summary), nb_C=C, nb_A0=A0,
+                nb_beta=beta, nb_p_min=p_min, nb_p_max=p_max)
+
+
+def git_info():
+    import subprocess
+    try:
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO_ROOT, text=True).strip()
+        dirty = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=REPO_ROOT, text=True).strip())
+    except Exception:
+        commit, dirty = 'unknown', None
+    return commit, dirty
+
+
+def draw_figures(out_dir):
+    '''Draws Figures 1 and 2 from out_dir/power_law.npz with the scripts in figures/.'''
+    sys.path.insert(0, os.path.join(REPO_ROOT, 'figures'))
+    import fig_power_law_circuit
+    import fig_power_law_breakdown
+    for module in (fig_power_law_circuit, fig_power_law_breakdown):
+        for path in module.main(out_dir):
+            print(path)
+
+
+def breakdown_section(smoke=False):
+    '''Runs every computation of the power-law-breakdown section and saves raw results.'''
+    out_dir = RESULTS_DIR + ('_smoke' if smoke else '')
+    duration = SMOKE_DURATION if smoke else ADAPTATION_DURATION
+    adaptation_steps = to_steps(duration, DT, 'adaptation duration')
     np.random.seed(STIMULUS_SEED)
+    t_start = time.time()
 
     print("Initializing tunings, frame, stimulus generator, and dynamics...")
     tunings = V1Tunings(N=N_RF)
     frame = Frame(csv_path=FRAME_PATH)
-    stim_gen = StimulusGenerator(N_RF=N_RF, N_SETS=N_SETS, num_angles=N_RF, stream_length=ADAPTATION_STEPS, contrast=ADAPT_CONTRAST)
+    stim_gen = StimulusGenerator(N_RF=N_RF, N_SETS=N_SETS, num_angles=N_RF, stream_length=adaptation_steps,
+                                 contrast=ADAPT_CONTRAST)
     dyn = V1Dynamics_Surround(tunings, frame, dt=DT, N_RF=N_RF, N_SETS=N_SETS,
-                               target_covariance_path=TARGET_COV_PATH, gains_nonneg=True)
-
-    # Calibrate theta_t once, from a genuinely unbiased stream at a fixed low contrast (kept
-    # separate from whatever contrast either figure below actually probes at - see
-    # adapt_ensembles.run_adaptation_phase's 'no adaptation' condition, same idea).
-    # Shared by both figures, per the model's "fixed developmental prior" design
-    # (docs/whitening_adaptation_notes.md).
+                              target_covariance_path=TARGET_COV_PATH, gains_nonneg=True)
     print("Calibrating theta_t...")
-    true_contrast = ADAPT_CONTRAST
     dyn.calibrate_theta_t(C_zz_uniform=dyn.uniform_target_covariance, uniform_target=True)
-    if NOISE is not None:
-        configure_noise(dyn, stim_gen, NOISE)
+    noise_info = configure_noise(dyn, stim_gen, NOISE) if NOISE is not None else None
 
-    Dario_fig1(dyn, stim_gen)
-    #Dario_fig3(dyn, stim_gen)
+    probe_angles = np.linspace(0, np.pi, PROBE_RES, endpoint=False)   # the neuron preferences
+    P = environment_densities(probe_angles)
+    theta_fine = np.linspace(0, np.pi, 721)
+
+    print(f"Covariance homeostasis: adapting to {len(ENVIRONMENTS)} environments, {duration:g} ms each...")
+    R_cov, g_cov = covariance_homeostasis(dyn, stim_gen, probe_angles)
+    x_cov, y_cov = pooled_log_ratios(P, R_cov)
+    fits_cov = power_law_fits(x_cov, y_cov)
+    fits_cov_abc = power_law_fits(*pooled_log_ratios(P, R_cov, list(itertools.combinations('ABC', 2))))
+    print("Firing-rate homeostasis (converged state)...")
+    R_rate, rate_info = rate_homeostasis()
+    x_rate, y_rate = pooled_log_ratios(P, R_rate)
+    fits_rate = power_law_fits(x_rate, y_rate)
+    print("Normalization breakdown (closed form)...")
+    A0 = float(np.linalg.norm(stim_gen.oriented_drive(0.0, PROBE_CONTRAST, 'adapt CRF only')[:N_RF]))
+    nb = normalization_breakdown(A0, dyn.sigma, P)
+
+    for name, f in (('covariance homeostasis', fits_cov), ('covariance homeostasis, pairs of A-C only', fits_cov_abc),
+                    ('firing-rate homeostasis', fits_rate)):
+        print(f"  {name}: all points beta = {f['beta']:.3f}, R2 = {f['r2']:.3f} (n = {f['n']}); "
+              f"|x| <= {RESTRICTED_FIT_RANGE:g}: beta = {f['beta_in']:.3f}, R2 = {f['r2_in']:.3f} (n = {f['n_in']})")
+    for s, br, r2 in nb['nb_summary']:
+        print(f"  normalization, {s:.0%} of pool adapted: beta_after / beta_before = {br:.3f}, R2 = {r2:.3f}")
+
+    os.makedirs(out_dir, exist_ok=True)
+    envs = list(ENVIRONMENTS)
+    np.savez(os.path.join(out_dir, 'power_law.npz'),
+             envs=np.array(envs), pairs=np.array(PAIRS), probe_angles=probe_angles, theta_fine=theta_fine,
+             density_fine=np.array([environment_densities(theta_fine)[e] for e in envs]),
+             density_probes=np.array([P[e] for e in envs]),
+             R_cov=np.array([R_cov[e] for e in envs]), g_cov=np.array([g_cov[e] for e in envs]),
+             x_cov=x_cov, y_cov=y_cov, R_rate=np.array([R_rate[e] for e in envs]), x_rate=x_rate, y_rate=y_rate,
+             fit_range=RESTRICTED_FIT_RANGE, **nb)
+    commit, dirty = git_info()
+    params = dict(
+        script='analysis/power_law.py', date=datetime.datetime.now().isoformat(timespec='seconds'),
+        git_commit=commit, git_dirty=dirty, smoke=smoke, runtime_s=round(time.time() - t_start, 1),
+        seeds=dict(stimulus=STIMULUS_SEED, noise=None if NOISE is None else NOISE.get('seed', 0)),
+        environments=ENVIRONMENTS, pairs=PAIRS, probes='13 neuron preferences', fit_range=RESTRICTED_FIT_RANGE,
+        covariance=dict(adaptation_ms=duration, stimulus_ms=STIMULUS_DURATION, dt_ms=DT, adapt_loc=ADAPT_LOC,
+                        adapt_contrast=ADAPT_CONTRAST, probe_contrast=PROBE_CONTRAST, probe='large (cRF + surround)',
+                        frame=os.path.relpath(FRAME_PATH, REPO_ROOT), target=os.path.relpath(TARGET_COV_PATH, REPO_ROOT),
+                        noise=NOISE, noise_fano=None if noise_info is None else noise_info['fano'],
+                        theta_t_mean=float(np.mean(dyn.theta_t)), tau_g_ms=dyn.tau_g, measure='||floor(y)^2||, cRF block',
+                        cRF_gains_positive={e: int(np.sum(g_cov[e] > 1e-3)) for e in envs},
+                        fits=fits_cov, fits_pairs_of_ABC_only=fits_cov_abc),
+        rate_homeostasis=dict(rule='tau_g dg/dt = floor(y)^2 - theta, W_yv = I, g >= 0', state='converged (analytic)',
+                              theta_over_m0=RATE_HOMEOSTASIS_THETA, contrast=0.8, single_RF=True, noise_free=True,
+                              measure='||floor(y)^2||', fits=fits_rate,
+                              **{k: v for k, v in rate_info.items()}),
+        normalization=dict(beta=NORMATIVE_BETA, C=nb['nb_C'], A0=A0, sigma=dyn.sigma, n_sets=N_SETS,
+                           adapted_shares=list(ADAPTED_SHARES), scatter_shares=list(SCATTER_SHARES),
+                           summary_columns=['share', 'beta_after/beta_before (all points)', 'R2 (all points)'],
+                           summary=nb['nb_summary'].tolist()))
+    with open(os.path.join(out_dir, 'params.json'), 'w') as f:
+        json.dump(params, f, indent=2, default=float)
+    print(f"Saved to {out_dir} ({time.time() - t_start:.0f} s)")
+    return out_dir
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--smoke', action='store_true', help=f'{SMOKE_DURATION:g}-ms adaptation, saved separately')
+    parser.add_argument('--plot', action='store_true', help='redraw the figures from the saved results')
+    args = parser.parse_args()
+    out = RESULTS_DIR + ('_smoke' if args.smoke else '')
+    if not args.plot:
+        out = breakdown_section(smoke=args.smoke)
+    draw_figures(out)
+    # Dario_fig3(dyn, stim_gen)   # contrast response functions (not part of this section)

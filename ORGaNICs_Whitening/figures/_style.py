@@ -32,19 +32,24 @@ COLORS = dict(
     pair_AB='#0072B2',      # environment pair A / B (power-law scatter)
     pair_AC='#D55E00',      # environment pair A / C
     pair_BC='#56B4E9',      # environment pair B / C
-    env_A='#0072B2',        # von Mises environment A (30 deg, kappa 6)
-    env_B='#D55E00',        # environment B (90 deg, kappa 3)
-    env_C='#E69F00',        # environment C (150 deg, kappa 1.5)
+    env_A='#D55E00',        # von Mises environment A (30 deg, kappa 6)
+    env_B='#009E73',        # environment B (90 deg, kappa 3)
+    env_C='#CC79A7',        # environment C (150 deg, kappa 1.5)
+    env_D='#56B4E9',        # environment D (0 deg, kappa 8)
+    env_E='#000000',        # environment E (60 deg, kappa 1)
+    env_F='#8C510A',        # environment F (120 deg, kappa 4.5)
+    covariance_homeostasis='#0072B2',   # adaptation rule: covariance homeostasis (the circuit)
+    rate_homeostasis='#DDAA33',         # adaptation rule: firing-rate homeostasis
     before_norm='#7F7F7F',  # normative power law before normalization
     protocol_P='#D55E00',   # power_law.py protocol: adapt small, probe large
 )
 
 
-def panel_letters(axes, letters='abcdefgh', x=-0.2):
-    '''Bold lowercase panel letters (8 pt) at the top left of each axes. Drawn as left-aligned
-    axes titles so constrained_layout reserves room for them; x is in axes fraction.'''
+def panel_letters(axes, letters='abcdefgh', x=-0.2, fontsize=8):
+    '''Bold lowercase panel letters (default 8 pt) at the top left of each axes. Drawn as
+    left-aligned axes titles so constrained_layout reserves room for them; x is in axes fraction.'''
     for ax, letter in zip(axes, letters):
-        ax.set_title(letter, loc='left', x=x, fontsize=8, fontweight='bold', pad=4)
+        ax.set_title(letter, loc='left', x=x, fontsize=fontsize, fontweight='bold', pad=4)
 
 
 def save(fig, out_dir, name):

@@ -55,7 +55,7 @@ sys.path.insert(0, REPO_ROOT)
 sys.path.insert(0, os.path.join(REPO_ROOT, 'analysis'))
 
 from stimuli import StimulusGenerator                                    # noqa: E402
-from power_law import ENVIRONMENTS, von_mises_orientation_density, fit_power_law  # noqa: E402
+from power_law import ENVIRONMENTS_ABC as ENVIRONMENTS, von_mises_orientation_density, fit_power_law  # noqa: E402
 
 # ---- Model parameters (as in power_law.py / V1Dynamics_Surround) ----
 N_RF = 13                 # principal neurons per receptive field
