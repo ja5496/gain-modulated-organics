@@ -5,7 +5,8 @@ adaptation in the circuit, for six von Mises orientation environments.
 a  The six environments: probability of each of the 13 probe orientations (density x pi/13).
 b  Covariance homeostasis (the circuit, default noise and targets): log10 ratio of cRF response
    magnitudes ||floor(y)^2|| vs log10 ratio of stimulus probabilities, one point per probe and
-   environment pair. Line: no-intercept power-law fit over all points.
+   environment pair. Line: no-intercept power-law fit over all points (beta and R^2 are in
+   params.json; no legend, they go in the caption).
 c  Firing-rate homeostasis (floor(y)^2 equalized), converged state; same layout.
 
 Input:  results/power_law/power_law.npz (analysis/power_law.py)
@@ -59,7 +60,6 @@ def power_law_panel(ax, x, y, color, xlim, ylim):
     ax.yaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, steps=[1, 2, 2.5, 5, 10]))
     ax.set_xlabel(r'$\log_{10}[p_X/p_Y]$')
     ax.set_ylabel(r'$\log_{10}[R_X/R_Y]$')
-    ax.legend(loc='lower left', fontsize=LEGEND_SIZE)
 
 
 def draw(d):
