@@ -294,9 +294,10 @@ def fit_gaussian_tuning(curve, angles_deg):
     return params
 
 
-# Panel letters as in the paper figures of figures/ (_style.panel_letters): bold, paper.mplstyle's
-# sans-serif font, LETTER_SIZE pt on a figure of the double-column width (183 mm). The figures
-# here are drawn wider, so the size scales with the figure width to print at the same size.
+# Panel letters as in the paper figures of figures/ (_style.panel_letters): "a)", "b)", ... bold
+# italic Times New Roman (Liberation Serif where it is not installed), LETTER_SIZE pt on a figure of
+# the double-column width (183 mm). The figures here are drawn wider, so the size scales with the
+# figure width to print at the same size.
 LETTER_SIZE = 11
 
 
@@ -308,17 +309,17 @@ def first_available_font(families):
     return next((f for f in families if f in installed), 'sans-serif')
 
 
-PAPER_FONT = first_available_font(matplotlib.rc_params_from_file(
-    os.path.join(REPO_ROOT, 'figures', 'paper.mplstyle'), use_default_template=False)['font.sans-serif'])
+LETTER_FONT = first_available_font(['Times New Roman', 'Liberation Serif', 'DejaVu Serif'])
 
 
 def panel_letters(fig, axes, letters, x=-0.2):
-    '''Bold lowercase letters at the top left of each axes (left-aligned axes titles); x (axes
+    '''Letters "a)", "b)", ... at the top left of each axes (left-aligned axes titles); x (axes
     fraction) is one offset for all axes or one per axes.'''
     size = LETTER_SIZE * fig.get_figwidth() / (183 / 25.4)
     xs = np.broadcast_to(x, len(axes))
     for ax, letter, xi in zip(axes, letters, xs):
-        ax.set_title(letter, loc='left', x=xi, fontsize=size, fontweight='bold', fontfamily=PAPER_FONT, pad=4)
+        ax.set_title(f'{letter})', loc='left', x=xi, fontsize=size, fontweight='bold', fontstyle='italic',
+                     fontfamily=LETTER_FONT, pad=4)
 
 
 if __name__ == "__main__":

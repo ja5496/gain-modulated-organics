@@ -45,11 +45,28 @@ COLORS = dict(
 )
 
 
+# Panel letters: "a)", "b)", ... bold italic Times New Roman (Liberation Serif, metric-compatible,
+# where Times New Roman is not installed).
+LETTER_FONTS = ('Times New Roman', 'Liberation Serif', 'DejaVu Serif')
+
+
+def first_available_font(families):
+    '''First installed family of a preference list, so missing ones don't warn at every draw.'''
+    from matplotlib import font_manager
+    installed = {f.name for f in font_manager.fontManager.ttflist}
+    return next((f for f in families if f in installed), 'serif')
+
+
+LETTER_FONT = first_available_font(LETTER_FONTS)
+
+
 def panel_letters(axes, letters='abcdefgh', x=-0.2, fontsize=8):
-    '''Bold lowercase panel letters (default 8 pt) at the top left of each axes. Drawn as
-    left-aligned axes titles so constrained_layout reserves room for them; x is in axes fraction.'''
+    '''Panel letters "a)", "b)", ... (default 8 pt, bold italic LETTER_FONT) at the top left of each
+    axes. Drawn as left-aligned axes titles so constrained_layout reserves room for them; x is in
+    axes fraction.'''
     for ax, letter in zip(axes, letters):
-        ax.set_title(letter, loc='left', x=x, fontsize=fontsize, fontweight='bold', pad=4)
+        ax.set_title(f'{letter})', loc='left', x=x, fontsize=fontsize, fontweight='bold', fontstyle='italic',
+                     fontfamily=LETTER_FONT, pad=4)
 
 
 def save(fig, out_dir, name):

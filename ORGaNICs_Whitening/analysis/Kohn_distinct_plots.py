@@ -130,7 +130,7 @@ if __name__ == "__main__":
             if row == 0:
                 ax.set_title(label, fontsize=20, fontweight='bold')
             if col == 0:
-                ax.set_ylabel(COND_LABEL[cond], fontsize=20, fontweight='bold')
+                ax.set_ylabel(COND_LABEL[cond], fontsize=20)
             for spine in ax.spines.values():
                 spine.set_edgecolor('black')
                 spine.set_linewidth(2.0)
@@ -140,6 +140,6 @@ if __name__ == "__main__":
             ax.tick_params(axis='y', left=False, labelleft=False)
     #axes[0, 0].legend(fontsize=10, frameon=False)
 
-    fig.supxlabel('Stimulus Orientation (deg)', fontsize=20, fontweight='bold')
+    fig.supxlabel('Stimulus Orientation (deg)', fontsize=20)
     plt.tight_layout()
     plt.show()

@@ -24,10 +24,10 @@ from _style import REPO_ROOT, DOUBLE_COL, MM, COLORS, panel_letters, save
 
 MAX_TICKS = 5
 LETTER_SIZE = 11
-TICK_SIZE = 8          # tick labels (paper style: 6)
-LABEL_SIZE = 9         # axis labels (paper style: 7)
+TICK_SIZE = 10         # tick labels (paper style: 6)
+LABEL_SIZE = 11        # axis labels (paper style: 7)
 LEGEND_SIZE = 7        # legends (paper style: 6)
-FIG_HEIGHT = 60 * MM
+FIG_HEIGHT = 66 * MM
 FONT_RC = {'xtick.labelsize': TICK_SIZE, 'ytick.labelsize': TICK_SIZE, 'axes.labelsize': LABEL_SIZE}
 
 

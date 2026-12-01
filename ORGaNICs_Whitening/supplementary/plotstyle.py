@@ -94,11 +94,21 @@ def apply():
     })
 
 
+def _first_available_font(families):
+    from matplotlib import font_manager
+    installed = {f.name for f in font_manager.fontManager.ttflist}
+    return next((f for f in families if f in installed), 'serif')
+
+
+# Panel letters "a)", "b)", ...: bold italic Times New Roman (Liberation Serif where not installed)
+LETTER_STYLE = dict(fontsize=12, fontweight='bold', fontstyle='italic',
+                    fontfamily=_first_available_font(['Times New Roman', 'Liberation Serif', 'DejaVu Serif']))
+
+
 def panel_label(ax, letter, x=-0.02, y=1.04, **kwargs):
-    '''Bold lowercase panel letter (12 pt) at the top-left corner of ax, outside the axes.
+    '''Panel letter "a)" (12 pt, LETTER_STYLE) at the top-left corner of ax, outside the axes.
     x is in axes fraction measured from the left edge of the y tick labels when dx is given.'''
-    ax.text(x, y, letter, transform=ax.transAxes, fontsize=12, fontweight='bold',
-            va='bottom', ha='right', **kwargs)
+    ax.text(x, y, f'{letter})', transform=ax.transAxes, va='bottom', ha='right', **{**LETTER_STYLE, **kwargs})
 
 
 def label_panels(fig, axes, letters='abcdefghijkl', pad_pt=2.0, top_pt=4.0):
@@ -112,7 +122,7 @@ def label_panels(fig, axes, letters='abcdefghijkl', pad_pt=2.0, top_pt=4.0):
         pos = ax.get_window_extent(renderer)
         x_fig, _ = inv.transform((tight.x0, 0))
         _, y_fig = inv.transform((0, pos.y1 + top_pt * fig.dpi / 72.0))
-        fig.text(x_fig, y_fig, letter, fontsize=12, fontweight='bold', va='bottom', ha='left')
+        fig.text(x_fig, y_fig, f'{letter})', va='bottom', ha='left', **LETTER_STYLE)
 
 
 def ref_line(ax, value=1.0, axis='h', **kwargs):

@@ -44,7 +44,7 @@ def draw(d):
     ax_a.yaxis.set_major_locator(FixedLocator([1, 2, 4, 8]))
     ax_a.yaxis.set_minor_locator(NullLocator())
     ax_a.yaxis.set_major_formatter(ScalarFormatter())
-    ax_a.set_xlabel('Stimulus probability density $p$ (rad$^{-1}$)')
+    ax_a.set_xlabel('Stimulus probability\ndensity $p$ (rad$^{-1}$)')
     ax_a.set_ylabel(r'$R(p)\,/\,R(p_\max)$')
     ax_a.legend(loc='upper right', fontsize=LEGEND_SIZE)
 
@@ -80,6 +80,7 @@ def draw(d):
     ax_c.legend(loc='lower left', fontsize=LEGEND_SIZE + 2, handlelength=2.2)
 
     panel_letters([ax_a, ax_b, ax_c], x=-0.24, fontsize=LETTER_SIZE)
+    fig.get_layout_engine().set(rect=(0.02, 0, 0.98, 1))   # room for panel a's letter left of its y-label
     check_ticks(fig)
     return fig
 
