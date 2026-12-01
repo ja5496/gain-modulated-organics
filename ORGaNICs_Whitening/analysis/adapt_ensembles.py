@@ -294,11 +294,11 @@ def fit_gaussian_tuning(curve, angles_deg):
     return params
 
 
-# Panel letters as in the paper figures of figures/ (_style.panel_letters): "a)", "b)", ... bold
-# italic Times New Roman (Liberation Serif where it is not installed), LETTER_SIZE pt on a figure of
+# Panel letters as in the paper figures of figures/ (_style.panel_letters): "a)", "b)", ... (not
+# bold) italic Times New Roman (Liberation Serif where it is not installed), LETTER_SIZE pt on a figure of
 # the double-column width (183 mm). The figures here are drawn wider, so the size scales with the
 # figure width to print at the same size.
-LETTER_SIZE = 11
+LETTER_SIZE = 14
 
 
 def first_available_font(families):
@@ -318,7 +318,7 @@ def panel_letters(fig, axes, letters, x=-0.2):
     size = LETTER_SIZE * fig.get_figwidth() / (183 / 25.4)
     xs = np.broadcast_to(x, len(axes))
     for ax, letter, xi in zip(axes, letters, xs):
-        ax.set_title(f'{letter})', loc='left', x=xi, fontsize=size, fontweight='bold', fontstyle='italic',
+        ax.set_title(f'{letter})', loc='left', x=xi, fontsize=size, fontweight='normal', fontstyle='italic',
                      fontfamily=LETTER_FONT, pad=4)
 
 

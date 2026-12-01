@@ -100,13 +100,13 @@ def _first_available_font(families):
     return next((f for f in families if f in installed), 'serif')
 
 
-# Panel letters "a)", "b)", ...: bold italic Times New Roman (Liberation Serif where not installed)
-LETTER_STYLE = dict(fontsize=12, fontweight='bold', fontstyle='italic',
+# Panel letters "a)", "b)", ...: italic (not bold) Times New Roman (Liberation Serif where not installed)
+LETTER_STYLE = dict(fontsize=14, fontweight='normal', fontstyle='italic',
                     fontfamily=_first_available_font(['Times New Roman', 'Liberation Serif', 'DejaVu Serif']))
 
 
 def panel_label(ax, letter, x=-0.02, y=1.04, **kwargs):
-    '''Panel letter "a)" (12 pt, LETTER_STYLE) at the top-left corner of ax, outside the axes.
+    '''Panel letter "a)" (14 pt, LETTER_STYLE) at the top-left corner of ax, outside the axes.
     x is in axes fraction measured from the left edge of the y tick labels when dx is given.'''
     ax.text(x, y, f'{letter})', transform=ax.transAxes, va='bottom', ha='right', **{**LETTER_STYLE, **kwargs})
 

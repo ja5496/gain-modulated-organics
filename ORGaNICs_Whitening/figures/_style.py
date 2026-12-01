@@ -45,7 +45,7 @@ COLORS = dict(
 )
 
 
-# Panel letters: "a)", "b)", ... bold italic Times New Roman (Liberation Serif, metric-compatible,
+# Panel letters: "a)", "b)", ... italic (not bold) Times New Roman (Liberation Serif, metric-compatible,
 # where Times New Roman is not installed).
 LETTER_FONTS = ('Times New Roman', 'Liberation Serif', 'DejaVu Serif')
 
@@ -60,12 +60,12 @@ def first_available_font(families):
 LETTER_FONT = first_available_font(LETTER_FONTS)
 
 
-def panel_letters(axes, letters='abcdefgh', x=-0.2, fontsize=8):
-    '''Panel letters "a)", "b)", ... (default 8 pt, bold italic LETTER_FONT) at the top left of each
+def panel_letters(axes, letters='abcdefgh', x=-0.2, fontsize=10):
+    '''Panel letters "a)", "b)", ... (default 10 pt, italic LETTER_FONT) at the top left of each
     axes. Drawn as left-aligned axes titles so constrained_layout reserves room for them; x is in
     axes fraction.'''
     for ax, letter in zip(axes, letters):
-        ax.set_title(f'{letter})', loc='left', x=x, fontsize=fontsize, fontweight='bold', fontstyle='italic',
+        ax.set_title(f'{letter})', loc='left', x=x, fontsize=fontsize, fontweight='normal', fontstyle='italic',
                      fontfamily=LETTER_FONT, pad=4)
 
 

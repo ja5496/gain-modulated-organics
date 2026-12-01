@@ -23,7 +23,7 @@ from matplotlib.ticker import MaxNLocator
 from _style import REPO_ROOT, DOUBLE_COL, MM, COLORS, panel_letters, save
 
 MAX_TICKS = 5
-LETTER_SIZE = 11
+LETTER_SIZE = 14
 TICK_SIZE = 10         # tick labels (paper style: 6)
 LABEL_SIZE = 11        # axis labels (paper style: 7)
 LEGEND_SIZE = 7        # legends (paper style: 6)
