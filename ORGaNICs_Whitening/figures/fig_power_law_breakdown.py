@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patheffects as pe
 from matplotlib.ticker import FixedLocator, NullLocator, ScalarFormatter, MaxNLocator
 from _style import REPO_ROOT, DOUBLE_COL, MM, COLORS, panel_letters, save
-from fig_power_law_circuit import check_ticks, MAX_TICKS, LETTER_SIZE
+from fig_power_law_circuit import check_ticks, MAX_TICKS, LETTER_SIZE, LEGEND_SIZE, FIG_HEIGHT, FONT_RC
 
 CMAP = plt.colormaps['RdYlBu_r']
 OUTLINE = [pe.Stroke(linewidth=1.8, foreground='0.35'), pe.Normal()]   # keeps the pale middle colour visible
@@ -33,7 +33,7 @@ def draw(d):
     shares = d['nb_shares']
     share_color = {round(float(s), 6): CMAP(i / (len(shares) - 1)) for i, s in enumerate(shares)}
     beta = float(d['nb_beta'])
-    fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=(DOUBLE_COL, 55 * MM), constrained_layout=True)
+    fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=(DOUBLE_COL, FIG_HEIGHT), constrained_layout=True)
 
     # a
     p = d['nb_p']
@@ -46,7 +46,7 @@ def draw(d):
     ax_a.yaxis.set_major_formatter(ScalarFormatter())
     ax_a.set_xlabel('Stimulus probability density $p$ (rad$^{-1}$)')
     ax_a.set_ylabel(r'$R(p)\,/\,R(p_\max)$')
-    ax_a.legend(loc='upper right', fontsize=5)
+    ax_a.legend(loc='upper right', fontsize=LEGEND_SIZE)
 
     # b
     x = d['nb_x']
@@ -75,9 +75,9 @@ def draw(d):
     ax_c.set_ylim(0, 1.05)
     ax_c.set_xticks([0, 0.5, 1])
     ax_c.set_yticks([0, 0.5, 1])
-    ax_c.set_xlabel('Adapted share of the normalization pool')
+    ax_c.set_xlabel('Adapted share of the\nnormalization pool')
     ax_c.set_ylabel('Power law preserved')
-    ax_c.legend(loc='lower left', fontsize=7, handlelength=2.2)
+    ax_c.legend(loc='lower left', fontsize=LEGEND_SIZE + 2, handlelength=2.2)
 
     panel_letters([ax_a, ax_b, ax_c], x=-0.24, fontsize=LETTER_SIZE)
     check_ticks(fig)
@@ -86,7 +86,9 @@ def draw(d):
 
 def main(results_dir=os.path.join(REPO_ROOT, 'results', 'power_law')):
     d = np.load(os.path.join(results_dir, 'power_law.npz'))
-    return save(draw(d), os.path.join(results_dir, 'figures'), 'fig_power_law_breakdown')
+    with plt.rc_context(FONT_RC):
+        fig = draw(d)
+    return save(fig, os.path.join(results_dir, 'figures'), 'fig_power_law_breakdown')
 
 
 if __name__ == '__main__':

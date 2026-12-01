@@ -23,6 +23,11 @@ from _style import REPO_ROOT, DOUBLE_COL, MM, COLORS, panel_letters, save
 
 MAX_TICKS = 5
 LETTER_SIZE = 11
+TICK_SIZE = 8          # tick labels (paper style: 6)
+LABEL_SIZE = 9         # axis labels (paper style: 7)
+LEGEND_SIZE = 7        # legends (paper style: 6)
+FIG_HEIGHT = 60 * MM
+FONT_RC = {'xtick.labelsize': TICK_SIZE, 'ytick.labelsize': TICK_SIZE, 'axes.labelsize': LABEL_SIZE}
 
 
 def fit(x, y):
@@ -54,11 +59,11 @@ def power_law_panel(ax, x, y, color, xlim, ylim):
     ax.yaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, steps=[1, 2, 2.5, 5, 10]))
     ax.set_xlabel(r'$\log_{10}[p_X/p_Y]$')
     ax.set_ylabel(r'$\log_{10}[R_X/R_Y]$')
-    ax.legend(loc='lower left', fontsize=5)
+    ax.legend(loc='lower left', fontsize=LEGEND_SIZE)
 
 
 def draw(d):
-    fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=(DOUBLE_COL, 55 * MM), constrained_layout=True)
+    fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=(DOUBLE_COL, FIG_HEIGHT), constrained_layout=True)
     n_probes = d['probe_angles'].size
     for e, dens in zip(d['envs'], d['density_fine']):
         ax_a.plot(np.degrees(d['theta_fine']), dens * np.pi / n_probes, color=COLORS[f'env_{e}'], lw=1.0)
@@ -81,7 +86,9 @@ def draw(d):
 
 def main(results_dir=os.path.join(REPO_ROOT, 'results', 'power_law')):
     d = np.load(os.path.join(results_dir, 'power_law.npz'))
-    return save(draw(d), os.path.join(results_dir, 'figures'), 'fig_power_law_circuit')
+    with plt.rc_context(FONT_RC):
+        fig = draw(d)
+    return save(fig, os.path.join(results_dir, 'figures'), 'fig_power_law_circuit')
 
 
 if __name__ == '__main__':
