@@ -104,20 +104,41 @@ def grating(ax, cx, cy, radius, contrast, outline, period=0.32, theta=np.pi / 4,
     rgba = np.dstack([lum, lum, lum, (X ** 2 + Y ** 2 <= radius ** 2).astype(float)])
     ax.imshow(rgba, extent=(cx - radius, cx + radius, cy - radius, cy + radius), origin='lower', interpolation='bilinear',
               zorder=2)
-    ax.add_patch(plt.Circle((cx, cy), radius, fill=False, lw=1.6, color=outline, zorder=3))
+    ax.add_patch(plt.Circle((cx, cy), radius, fill=False, lw=1.6, color=outline, zorder=3,
+                            path_effects=[pe.Stroke(linewidth=2.3, foreground='0.35'), pe.Normal()]))   # dark edge, as the curves
 
 
-def sketch(ax, radii, contrasts, centres, outlines, handles, labels):
-    '''Three gratings in a row at the top of ax and the colour key below them. Called after the layout is
-    fixed, so that one data unit has the same length in x and y and the gratings stay circular.'''
+def sketch(ax, radii, contrasts, outlines, handles, labels, gap=0.12, margin=0.05):
+    '''Colour key at the bottom of ax and, above it, three gratings on a diagonal (top left to bottom
+    right), scaled up together (keeping the ratios of radii) to the largest size that fits without
+    overlapping. Called after the layout is fixed, so one data unit has the same length in x and y.'''
     box = ax.get_window_extent()
     top = 4.0 * box.height / box.width
     ax.set_xlim(0, 4)
     ax.set_ylim(0, top)
-    for cx, r, c, color in zip(centres, radii, contrasts, outlines):
-        grating(ax, cx, top - 0.75, r, c, color)
-    ax.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, (top - 1.55) / top), fontsize=SKETCH_LEGEND_SIZE,
-              frameon=False)
+    legend = ax.legend(handles, labels, loc='lower center', bbox_to_anchor=(0.5, 0.0), fontsize=SKETCH_LEGEND_SIZE,
+                       frameon=False)
+    ax.figure.canvas.draw()
+    legend_top = ax.transData.inverted().transform((0, legend.get_window_extent().y1))[1]
+    y_lo, y_hi = legend_top + gap, top - margin
+    shape = np.asarray(radii, float) / max(radii)
+
+    def placement(scale):
+        r = scale * shape
+        c1 = np.array([margin + r[0], y_hi - r[0]])
+        c3 = np.array([4 - margin - r[2], y_lo + r[2]])
+        c2 = c1 + (c3 - c1) * (r[0] + r[1] + gap) / (r[0] + 2 * r[1] + r[2] + 2 * gap)
+        fits = (np.linalg.norm(c2 - c1) >= r[0] + r[1] + gap and np.linalg.norm(c3 - c2) >= r[1] + r[2] + gap
+                and c1[1] - r[0] >= y_lo and c3[1] + r[2] <= y_hi)
+        return fits, r, (c1, c2, c3)
+
+    lo, hi = 0.05, 4.0   # bisect the largest scale that fits
+    for _ in range(50):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if placement(mid)[0] else (lo, mid)
+    _, r, centres = placement(lo)
+    for (cx, cy), ri, c, color in zip(centres, r, contrasts, outlines):
+        grating(ax, cx, cy, ri, c, color)
 
 
 def draw(d):
@@ -153,9 +174,9 @@ def draw(d):
     fig.set_layout_engine('none')   # freeze the layout so the sketches can be drawn to scale
 
     # Sketches: the three conditions of each row's scatter panel, outlined in their colours
-    sketch(s1, radii=(0.3, 0.45, 0.62), contrasts=(0.8, 0.8, 0.8), centres=(0.55, 1.65, 3.1),
+    sketch(s1, radii=(0.3, 0.45, 0.62), contrasts=(0.8, 0.8, 0.8),
            outlines=[colors1[i] for i in idx1], handles=key1[0], labels=key1[1])
-    sketch(s2, radii=(0.55, 0.55, 0.55), contrasts=tuple(d['scatter_contrasts']), centres=(0.7, 2.0, 3.3),
+    sketch(s2, radii=(1.0, 1.0, 1.0), contrasts=tuple(d['scatter_contrasts']),
            outlines=[colors2[i] for i in idx2], handles=key2[0], labels=key2[1])
     check_ticks(fig)
     return fig
