@@ -191,9 +191,14 @@ def draw(d):
     band2 = sketch_region(s2, *key2)
     shape1, shape2 = np.array([0.3, 0.45, 0.62]) / 0.62, np.ones(3)
     scale = min(largest_scale(shape1, band1), largest_scale(shape2, band2))
-    # Same centres in both panels (row 2's diagonal, shifted by any difference between the two bands)
+    # Row 1: small and large gratings at the row-2 centres (shifted by any difference between the two
+    # bands); the medium one on the line between them with equal edge-to-edge gaps on either side
     centres2 = np.array(diagonal(scale * shape2, band2)[1])
     centres1 = centres2 + np.array([0.0, band1[1] - band2[1]])
+    r1 = scale * shape1
+    span = centres1[2] - centres1[0]
+    dist = np.linalg.norm(span)
+    centres1[1] = centres1[0] + span * (dist + r1[0] - r1[2]) / (2 * dist)
     draw_gratings(s1, scale * shape1, centres1, (0.8, 0.8, 0.8), [colors1[i] for i in idx1])
     draw_gratings(s2, scale * shape2, centres2, tuple(d['scatter_contrasts']), [colors2[i] for i in idx2])
     check_ticks(fig)
