@@ -29,60 +29,69 @@ CMAP = plt.colormaps['RdYlBu_r']
 OUTLINE = [pe.Stroke(linewidth=1.8, foreground='0.35'), pe.Normal()]   # keeps the pale middle colour visible
 
 
-def draw(d):
-    shares = d['nb_shares']
-    share_color = {round(float(s), 6): CMAP(i / (len(shares) - 1)) for i, s in enumerate(shares)}
-    beta = float(d['nb_beta'])
-    fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=(DOUBLE_COL, FIG_HEIGHT), constrained_layout=True)
+def draw_breakdown(p, no_norm, curves, x, y, beta, labels, scatter_idx, summary, c_xlabel, c_xlim, c_xticks,
+                   suptitle=None, legend_below=False, height=FIG_HEIGHT):
+    '''The three panels of Figure 2. curves / y / summary rows are one per adaptation condition (coloured
+    with CMAP in order); labels name them in panel a; scatter_idx picks the conditions shown in b;
+    summary columns are (panel-c x value, beta_after / beta_before, R^2). legend_below moves panel a's
+    legend under the panels (for long labels).'''
+    colors = [CMAP(i / (len(curves) - 1)) for i in range(len(curves))]
+    fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=(DOUBLE_COL, height), constrained_layout=True)
 
     # a
-    p = d['nb_p']
-    ax_a.loglog(p, d['nb_no_norm'], color='black', lw=1.0, label='No normalization')
-    for s, curve in zip(shares, d['nb_curves']):
-        ax_a.loglog(p, curve, color=share_color[round(float(s), 6)], lw=1.1, path_effects=OUTLINE,
-                    label=f'{s:.0%} adapted')
+    ax_a.loglog(p, no_norm, color='black', lw=1.0, label='No normalization')
+    for curve, color, label in zip(curves, colors, labels):
+        ax_a.loglog(p, curve, color=color, lw=1.1, path_effects=OUTLINE, label=label)
     ax_a.yaxis.set_major_locator(FixedLocator([1, 2, 4, 8]))
     ax_a.yaxis.set_minor_locator(NullLocator())
     ax_a.yaxis.set_major_formatter(ScalarFormatter())
     ax_a.set_xlabel('Stimulus probability\ndensity $p$ (rad$^{-1}$)')
     ax_a.set_ylabel(r'$R(p)\,/\,R(p_\max)$')
-    ax_a.legend(loc='upper right', fontsize=LEGEND_SIZE)
+    if legend_below:
+        fig.legend(*ax_a.get_legend_handles_labels(), loc='outside lower center', ncol=3, fontsize=LEGEND_SIZE + 1)
+    else:
+        ax_a.legend(loc='upper right', fontsize=LEGEND_SIZE)
 
     # b
-    x = d['nb_x']
     ax_b.axhline(0, color=COLORS['reference'], lw=0.4, zorder=0)
     ax_b.axvline(0, color=COLORS['reference'], lw=0.4, zorder=0)
     xs = np.array([x.min(), x.max()])
     ax_b.plot(xs, beta * xs, color='black', lw=1.0, zorder=2)
-    for s in d['nb_scatter_shares']:
-        i = int(np.argmin(np.abs(shares - s)))
-        ax_b.scatter(x, d['nb_y'][i], s=5, color=share_color[round(float(shares[i]), 6)], edgecolors='0.3',
-                     linewidths=0.2, zorder=3)
+    for i in scatter_idx:
+        ax_b.scatter(x, y[i], s=5, color=colors[i], edgecolors='0.3', linewidths=0.2, zorder=3)
     ax_b.xaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, integer=True, symmetric=True))
     ax_b.yaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, steps=[1, 2, 2.5, 5, 10]))
     ax_b.set_xlabel(r'$\log_{10}[p_X/p_Y]$')
     ax_b.set_ylabel(r'$\log_{10}[R_X/R_Y]$')
 
     # c
-    summ = d['nb_summary']
-    ax_c.plot(summ[:, 0], summ[:, 1], color='black', lw=1.0, zorder=2, label=r'$\beta_\mathrm{after}/\beta_\mathrm{before}$')
-    ax_c.plot(summ[:, 0], summ[:, 2], color='black', lw=1.0, ls=(0, (3, 1.5)), zorder=2, label='$R^2$')
-    for s, br, r2 in summ:
-        c = share_color[round(float(s), 6)]
-        ax_c.plot(s, br, 'o', ms=5, color=c, mec='0.3', mew=0.4, zorder=3)
-        ax_c.plot(s, r2, 's', ms=4.5, color=c, mec='0.3', mew=0.4, zorder=3)
-    ax_c.set_xlim(0, 1)
+    ax_c.plot(summary[:, 0], summary[:, 1], color='black', lw=1.0, zorder=2, label=r'$\beta_\mathrm{after}/\beta_\mathrm{before}$')
+    ax_c.plot(summary[:, 0], summary[:, 2], color='black', lw=1.0, ls=(0, (3, 1.5)), zorder=2, label='$R^2$')
+    for (xc, br, r2), color in zip(summary, colors):
+        ax_c.plot(xc, br, 'o', ms=5, color=color, mec='0.3', mew=0.4, zorder=3)
+        ax_c.plot(xc, r2, 's', ms=4.5, color=color, mec='0.3', mew=0.4, zorder=3)
+    ax_c.set_xlim(*c_xlim)
     ax_c.set_ylim(0, 1.05)
-    ax_c.set_xticks([0, 0.5, 1])
+    ax_c.set_xticks(c_xticks)
     ax_c.set_yticks([0, 0.5, 1])
-    ax_c.set_xlabel('Adapted share of the\nnormalization pool')
+    ax_c.set_xlabel(c_xlabel)
     ax_c.set_ylabel('Power law preserved')
     ax_c.legend(loc='lower left', fontsize=LEGEND_SIZE + 2, handlelength=2.2)
 
+    if suptitle:
+        fig.suptitle(suptitle, fontsize=LETTER_SIZE)
     panel_letters([ax_a, ax_b, ax_c], x=-0.24, fontsize=LETTER_SIZE)
     fig.get_layout_engine().set(rect=(0.02, 0, 0.98, 1))   # room for panel a's letter left of its y-label
     check_ticks(fig)
     return fig
+
+
+def draw(d):
+    shares = d['nb_shares']
+    scatter_idx = [int(np.argmin(np.abs(shares - s))) for s in d['nb_scatter_shares']]
+    return draw_breakdown(d['nb_p'], d['nb_no_norm'], d['nb_curves'], d['nb_x'], d['nb_y'], float(d['nb_beta']),
+                          [f'{s:.0%} adapted' for s in shares], scatter_idx, d['nb_summary'],
+                          'Adapted share of the\nnormalization pool', (0, 1), [0, 0.5, 1])
 
 
 def main(results_dir=os.path.join(REPO_ROOT, 'results', 'power_law')):
