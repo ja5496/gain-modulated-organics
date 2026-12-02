@@ -5,11 +5,11 @@ drive after normalization; closed form), one per test-stimulus size and contrast
   large test stimulus (covers all 6 RFs; unadapted RFs stay in the normalization pool), c = 80% and 5%
   test stimulus the same size as the adaptor (only adapted RFs in the pool),            c = 80% and 5%
 
-Adaptation and test use the same contrast. The five curves are fixed adaptor sizes (in receptive
-fields, the same in all four figures), chosen to give 20/40/60/80/95% of the pool with a large test
-at c = 80%, so that variant equals Figure 2. Legends give each size's resulting adapted share of the
-normalization pool. Panels as in Figure 2, except that panel c is plotted against adaptor size and
-panel a's legend sits below the panels.
+Adaptation and test use the same contrast. The five curves are the adaptor sizes of Figure 2, row 1
+(1.2-6 of the 6 receptive fields, the same in all four figures); legends give the fraction of the
+principal neurons in the normalization pool that were adapted (k/6 for a large test, 100% for a
+same-size test). Panels as in Figure 2, row 1, except that panel c is plotted against adaptor size
+and the legend sits below the panels.
 
 Input:  results/power_law/breakdown_variants.npz (analysis/power_law.py --variants)
 Output: results/power_law/figures/fig_power_law_breakdown_{large,same_size}_test_c{80,05}.{pdf,png}
@@ -38,13 +38,12 @@ def main(results_dir=os.path.join(REPO_ROOT, 'results', 'power_law')):
         key = str(key)
         test, cpart = key.split('_c')
         v = {k.split('__')[1]: d[k] for k in d.files if k.startswith(key + '__')}
-        labels = [f'{k:.1f} RFs ({s:.0%} of pool)' for k, s in zip(v['sizes'], v['shares'])]
+        labels = [f'{k:.1f} RFs ({s:.0%} adapted)' for k, s in zip(v['sizes'], v['shares'])]
         stem, title = TEST_NAME[test]
         with plt.rc_context(FONT_RC):
             fig = draw_breakdown(v['p'], v['no_norm'], v['curves'], v['x'], v['y'], float(v['beta']), labels, SCATTER,
                                  v['summary'], 'Adaptor size\n(receptive fields)', (0, n_sets), [0, n_sets // 2, n_sets],
-                                 suptitle=f'{title}, contrast {int(cpart)}%', legend_below=True,
-                                 height=FIG_HEIGHT + 22 * MM)
+                                 suptitle=f'{title}, contrast {int(cpart)}%', height=FIG_HEIGHT + 22 * MM)
         paths += save(fig, os.path.join(results_dir, 'figures'), f'fig_power_law_breakdown_{stem}_c{cpart}')
     return paths
 

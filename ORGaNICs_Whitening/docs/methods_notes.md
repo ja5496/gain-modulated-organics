@@ -577,14 +577,28 @@ A–C are the original Fig. 4 environments and remain the set used by the analyt
 
 ### Figure 2 (exact power law in the effective drive, after normalization)
 
+Closed form, no simulation (`closed_form_breakdown` in `analysis/power_law.py`, saved to
+`results/power_law/breakdown.npz`).
+
 - **Drive:** $A = Cp^\beta$ with $\beta = -0.31$, and $C$ set so that the rarest probe is unadapted.
-- **Normalization:** a large probe covers 6 receptive fields; a share $s$ of the pool is adapted.
+- **Normalization:** the large test stimulus covers 6 receptive-field sets, and the adaptor covers
+  $k$ of them. "% adapted" is the fraction $k/6$ of the principal neurons in the normalization pool
+  that were exposed to the adaptor.
 
 $$
-R = \frac{A}{\sqrt{\sigma^2 + (6-k)A_0^2 + kA^2}}, \qquad k = \frac{s(\sigma^2 + 6A_0^2)}{A_0^2},
+R = \frac{A}{\sqrt{\sigma^2 + (6-k)A_0^2 + kA^2}},
 $$
 
-with $A_0 = 0.327$ and $\sigma = 0.15$. The derivation is in `docs/power_law_normalization.md`.
+with $A_0$ the unadapted drive magnitude ($A_0 = 0.408\,c$; 0.327 at $c = 0.8$) and $\sigma = 0.15$.
+The derivation is in `docs/power_law_normalization.md`.
+
+- **Row 1:** 20, 40, 60, 80 and 100% adapted ($k$ = 1.2 to 6), at $c = 0.8$.
+- **Row 2:** 100% adapted, at $c$ = 5, 10, 20, 40 and 80%, with adaptation and test at the same contrast.
+- **Variants** (`fig_power_law_breakdown_variants.py`): the row-1 adaptor sizes with a large test or a
+  test the same size as the adaptor (pool $\sigma^2 + kA^2$, 100% adapted), at $c$ = 80% and 5%.
+
+(Until December 2026 the share was defined as $kA_0^2/(\sigma^2 + 6A_0^2)$, the adapted part of the
+normalization denominator including $\sigma^2$. That gave labels of 20–95% for $k$ = 1.24–5.90.)
 
 ### Results
 
@@ -593,10 +607,19 @@ with $A_0 = 0.327$ and $\sigma = 0.15$. The derivation is in `docs/power_law_nor
 | covariance homeostasis | −0.147 | 0.833 | −0.171 | 0.593 |
 | firing-rate homeostasis | −0.227 | 0.903 | −0.302 | 0.877 |
 
-| adapted share | 20% | 40% | 60% | 80% | 95% |
+Figure 2, row 1 ($c = 0.8$):
+
+| % adapted ($k/6$) | 20% | 40% | 60% | 80% | 100% |
 |---|---|---|---|---|---|
-| $\beta_\text{after}/\beta_\text{before}$ | 0.967 | 0.920 | 0.849 | 0.710 | 0.403 |
-| $R^2$ | 1.000 | 0.998 | 0.992 | 0.976 | 0.920 |
+| $\beta_\text{after}/\beta_\text{before}$ | 0.968 | 0.924 | 0.858 | 0.737 | 0.323 |
+| $R^2$ | 1.000 | 0.998 | 0.993 | 0.980 | 0.902 |
+
+Figure 2, row 2 (100% adapted):
+
+| contrast | 5% | 10% | 20% | 40% | 80% |
+|---|---|---|---|---|---|
+| $\beta_\text{after}/\beta_\text{before}$ | 0.984 | 0.944 | 0.829 | 0.604 | 0.323 |
+| $R^2$ | 1.000 | 0.999 | 0.990 | 0.960 | 0.902 |
 
 - Single run (one noise seed and one stimulus seed); no uncertainty across seeds yet.
 - Runtime 97 s.

@@ -16,19 +16,20 @@ Figure 1 (figures/fig_power_law_circuit.py): the power law produced by adaptatio
      contrast 0.8, noise-free); magnitude ||floor(y)^2||
 Figure 2 (figures/fig_power_law_breakdown.py): an exact power law in the effective drive,
   A = C p^NORMATIVE_BETA (rarest probe unadapted), passed through normalization, closed form
-  (docs/power_law_normalization.md). A large probe covers N_SETS RFs; a share s of the normalization
-  pool is adapted: R = A / sqrt(sigma^2 + (N_SETS - k) A0^2 + k A^2), k = s (sigma^2 + N_SETS A0^2) / A0^2.
+  (docs/power_law_normalization.md). The large test stimulus covers N_SETS RFs; the adaptor covers
+  k of them, so a fraction k / N_SETS of the principal neurons in the normalization pool is adapted
+  ("% adapted"): R = A / sqrt(sigma^2 + (N_SETS - k) A0^2 + k A^2), A0 the unadapted drive.
+  Row 1: k / N_SETS = ADAPTED_SHARES at PROBE_CONTRAST. Row 2: largest adaptor (k = N_SETS) at
+  CONTRAST_SERIES (adaptation and test at the same contrast). Saved to results/power_law/breakdown.npz.
 
-Figure 2 variants (figures/fig_power_law_breakdown_variants.py, --variants): the same closed form
-  for a large test stimulus (all N_SETS RFs; unadapted RFs add (N_SETS - k) A0^2 to the pool) and for
-  a test stimulus the same size as the adaptor (only the k adapted RFs in the pool), each at contrast
-  0.8 and 0.05 (same contrast for adaptation and test). The five adaptor sizes k (in RFs) are fixed:
-  those giving ADAPTED_SHARES of the pool with a large test at PROBE_CONTRAST, so that variant
-  reproduces Figure 2. Saved to results/power_law/breakdown_variants.npz (+ .json).
+Figure 2 variants (figures/fig_power_law_breakdown_variants.py): the same closed form for a large
+  test stimulus and for a test stimulus the same size as the adaptor (only the k adapted RFs in the
+  pool, so 100% adapted), each at VARIANT_CONTRASTS, for the adaptor sizes of row 1. Saved to
+  results/power_law/breakdown_variants.npz. Both closed-form outputs also have a .json record.
 
 Run from ORGaNICs_Whitening/:
     python analysis/power_law.py            # simulate (6 x ADAPTATION_DURATION), save, draw
-    python analysis/power_law.py --variants # Figure 2 variants only (closed form, seconds)
+    python analysis/power_law.py --closed-form  # Figure 2 and its variants only (seconds)
     python analysis/power_law.py --smoke    # 300-ms adaptation, saved to results/power_law_smoke/
     python analysis/power_law.py --plot     # redraw from the saved results
 
@@ -92,8 +93,11 @@ ENVIRONMENTS_ABC = {k: ENVIRONMENTS[k] for k in 'ABC'}
 PAIRS = list(itertools.combinations(ENVIRONMENTS, 2))   # environment pairs (X, Y) of the power-law test
 RATE_HOMEOSTASIS_THETA = 0.3   # firing-rate homeostasis target, theta / m0 (m0: unadapted mean rate, uniform env)
 NORMATIVE_BETA = -0.31         # exponent of the power law imposed on the effective drive (Figure 2)
-ADAPTED_SHARES = (0.2, 0.4, 0.6, 0.8, 0.95)   # adapted shares of the normalization pool (Figure 2a, c)
-SCATTER_SHARES = (0.2, 0.6, 0.95)             # low / medium / high (Figure 2b)
+ADAPTED_SHARES = (0.2, 0.4, 0.6, 0.8, 1.0)    # Figure 2 row 1: fraction k / N_SETS of the pool's principal
+                                              # neurons (RFs covered by the large test) that were adapted
+SCATTER_SHARES = (0.2, 0.6, 1.0)              # low / medium / high (row 1, scatter panel)
+CONTRAST_SERIES = (0.05, 0.1, 0.2, 0.4, 0.8)  # Figure 2 row 2: contrasts, largest adaptor (k = N_SETS)
+SCATTER_CONTRASTS = (0.05, 0.2, 0.8)          # low / medium / high (row 2, scatter panel)
 SMOKE_DURATION = 300.0         # ms, adaptation length of --smoke runs
 VARIANT_CONTRASTS = (0.8, 0.05)              # Figure 2 variants: adaptation = test contrast
 VARIANT_TESTS = ('large', 'same')            # test covers all N_SETS RFs / the same RFs as the adaptor
@@ -301,37 +305,12 @@ def rate_homeostasis():
     return R, dict(m0=m0, theta=RATE_HOMEOSTASIS_THETA * m0, worst_kkt_residual=worst_kkt, pinned_gains=pinned)
 
 
-def normalization_breakdown(A0, sigma, P):
-    '''Figure 2 (closed form): an exact power law A = C p^beta in the effective drive (C: the rarest
-    probe is unadapted) after normalization, for adapted shares of the pool.'''
-    beta = NORMATIVE_BETA
-    p_min = min(v.min() for v in P.values())
-    p_max = max(v.max() for v in P.values())
-    C = A0 * p_min ** abs(beta)
-
-    def normalized(A, share):
-        k = share * (sigma ** 2 + N_SETS * A0 ** 2) / A0 ** 2        # adapted weight of the pool
-        assert 0 <= k <= N_SETS
-        return A / np.sqrt(sigma ** 2 + (N_SETS - k) * A0 ** 2 + k * A ** 2)
-
-    p = np.logspace(np.log10(p_min), np.log10(p_max), 300)
-    curves = np.array([normalized(C * p ** beta, s) / normalized(C * p_max ** beta, s) for s in ADAPTED_SHARES])
-    x, _ = pooled_log_ratios(P, {e: C * P[e] ** beta for e in P})
-    y = np.array([pooled_log_ratios(P, {e: normalized(C * P[e] ** beta, s) for e in P})[1] for s in ADAPTED_SHARES])
-    summary = []
-    for s, ys in zip(ADAPTED_SHARES, y):
-        f = power_law_fits(x, ys)
-        summary.append((s, f['beta'] / beta, f['r2']))
-    return dict(nb_p=p, nb_no_norm=(p / p_max) ** beta, nb_curves=curves, nb_x=x, nb_y=y, nb_shares=np.array(ADAPTED_SHARES),
-                nb_scatter_shares=np.array(SCATTER_SHARES), nb_summary=np.array(summary), nb_C=C, nb_A0=A0,
-                nb_beta=beta, nb_p_min=p_min, nb_p_max=p_max)
-
-
 def breakdown_variant(A0, sigma, P, sizes, test):
     '''Figure 2 for adaptor sizes k (in RFs, k <= N_SETS) and a test stimulus that is 'large' (covers
     all N_SETS RFs: R = A / sqrt(sigma^2 + (N_SETS - k) A0^2 + k A^2)) or the 'same' size as the
     adaptor (R = A / sqrt(sigma^2 + k A^2)). A = C p^beta with C set so the rarest probe is unadapted.
-    The adapted share of the pool is evaluated with unadapted responses.'''
+    shares: fraction of the principal neurons in the pool that were adapted (k / N_SETS for a large
+    test, 1 for a same-size test).'''
     beta = NORMATIVE_BETA
     p_min = min(v.min() for v in P.values())
     p_max = max(v.max() for v in P.values())
@@ -343,7 +322,7 @@ def breakdown_variant(A0, sigma, P, sizes, test):
         unadapted = (N_SETS - k) * A0 ** 2 if test == 'large' else 0.0
         return A / np.sqrt(sigma ** 2 + unadapted + k * A ** 2)
 
-    shares = np.array([k * A0 ** 2 / (sigma ** 2 + (N_SETS if test == 'large' else k) * A0 ** 2) for k in sizes])
+    shares = np.array([k / N_SETS if test == 'large' else 1.0 for k in sizes])
     p = np.logspace(np.log10(p_min), np.log10(p_max), 300)
     curves = np.array([normalized(C * p ** beta, k) / normalized(C * p_max ** beta, k) for k in sizes])
     x, _ = pooled_log_ratios(P, {e: C * P[e] ** beta for e in P})
@@ -356,49 +335,67 @@ def breakdown_variant(A0, sigma, P, sizes, test):
                 summary=np.array(summary), C=C, A0=A0, beta=beta)
 
 
-def breakdown_variants():
-    '''Figure 2 variants (closed form): large vs same-size test, at each VARIANT_CONTRASTS, with fixed
-    adaptor sizes. Saves results/power_law/breakdown_variants.{npz,json}; checks that the large-test,
-    PROBE_CONTRAST variant reproduces Figure 2 in power_law.npz when that file exists.'''
+def closed_form_breakdown():
+    '''Figure 2 (rows 1 and 2) and its variants, closed form. Saves results/power_law/breakdown.npz and
+    breakdown_variants.npz, each with a .json record (git commit, date, parameters, numbers).'''
     stim_gen = StimulusGenerator(N_RF=N_RF, N_SETS=N_SETS, num_angles=N_RF, stream_length=1, contrast=ADAPT_CONTRAST)
     dyn = V1Dynamics_Surround(V1Tunings(N=N_RF), Frame(csv_path=FRAME_PATH), dt=DT, N_RF=N_RF, N_SETS=N_SETS,
                               target_covariance_path=TARGET_COV_PATH, gains_nonneg=True)
     sigma = dyn.sigma
     P = environment_densities(np.linspace(0, np.pi, PROBE_RES, endpoint=False))
-    A0_of = {c: float(np.linalg.norm(stim_gen.oriented_drive(0.0, c, 'adapt CRF only')[:N_RF])) for c in VARIANT_CONTRASTS}
-    A0_ref = float(np.linalg.norm(stim_gen.oriented_drive(0.0, PROBE_CONTRAST, 'adapt CRF only')[:N_RF]))
-    sizes = [s * (sigma ** 2 + N_SETS * A0_ref ** 2) / A0_ref ** 2 for s in ADAPTED_SHARES]
-    out, summary = {}, {}
+
+    def A0(c):   # unadapted cRF drive magnitude at contrast c
+        return float(np.linalg.norm(stim_gen.oriented_drive(0.0, c, 'adapt CRF only')[:N_RF]))
+    sizes = [share * N_SETS for share in ADAPTED_SHARES]
+    commit, dirty = git_info()
+    record = dict(date=datetime.datetime.now().isoformat(timespec='seconds'), git_commit=commit, git_dirty=dirty,
+                  sigma=sigma, beta=NORMATIVE_BETA, n_sets=N_SETS, test='large (all N_SETS RFs) unless stated',
+                  percent_adapted='fraction k / N_SETS of the principal neurons in the normalization pool that were adapted',
+                  summary_columns=['x (adaptor RFs or contrast)', 'beta_after/beta_before (all points)', 'R2 (all points)'])
+
+    # Figure 2, row 1: adaptor size at PROBE_CONTRAST; row 2: largest adaptor at each contrast
+    row1 = breakdown_variant(A0(PROBE_CONTRAST), sigma, P, sizes, 'large')
+    row2 = [breakdown_variant(A0(c), sigma, P, [N_SETS], 'large') for c in CONTRAST_SERIES]
+    i80 = CONTRAST_SERIES.index(PROBE_CONTRAST)
+    err = max(np.max(np.abs(row2[i80]['curves'][0] - row1['curves'][-1])), np.max(np.abs(row2[i80]['y'][0] - row1['y'][-1])))
+    assert err < 1e-12, 'row 2 at PROBE_CONTRAST must equal row 1 at 100% adapted'
+    out = {f'size__{k}': v for k, v in row1.items()}
+    out.update(contrast__contrasts=np.array(CONTRAST_SERIES), contrast__p=row2[0]['p'], contrast__no_norm=row2[0]['no_norm'],
+               contrast__x=row2[0]['x'], contrast__beta=NORMATIVE_BETA,
+               contrast__curves=np.array([r['curves'][0] for r in row2]), contrast__y=np.array([r['y'][0] for r in row2]),
+               contrast__summary=np.array([(c, r['summary'][0, 1], r['summary'][0, 2]) for c, r in zip(CONTRAST_SERIES, row2)]),
+               contrast__A0=np.array([r['A0'] for r in row2]))
+    np.savez(os.path.join(RESULTS_DIR, 'breakdown.npz'), scatter_shares=np.array(SCATTER_SHARES),
+             scatter_contrasts=np.array(SCATTER_CONTRASTS), probe_contrast=PROBE_CONTRAST, **out)
+    for (k, br, r2), share in zip(row1['summary'], row1['shares']):
+        print(f"  row 1 (c = {PROBE_CONTRAST:g}): {share:.0%} adapted ({k:.1f} RFs): beta ratio {br:.3f}, R2 {r2:.3f}")
+    for c, br, r2 in out['contrast__summary']:
+        print(f"  row 2 (100% adapted): c = {c:g}: beta ratio {br:.3f}, R2 {r2:.3f}")
+    with open(os.path.join(RESULTS_DIR, 'breakdown.json'), 'w') as f:
+        json.dump(dict(script='analysis/power_law.py (closed_form_breakdown)', **record,
+                       row1=dict(contrast=PROBE_CONTRAST, adaptor_RFs=sizes, percent_adapted=list(ADAPTED_SHARES),
+                                 summary=row1['summary'].tolist()),
+                       row2=dict(adaptor_RFs=N_SETS, percent_adapted=1.0, contrasts=list(CONTRAST_SERIES),
+                                 summary=out['contrast__summary'].tolist()),
+                       check_row2_at_probe_contrast_equals_row1_at_100_percent=float(err)), f, indent=2, default=float)
+
+    # Variants: large vs same-size test at VARIANT_CONTRASTS, adaptor sizes of row 1
+    var, var_summary = {}, {}
     for test in VARIANT_TESTS:
         for c in VARIANT_CONTRASTS:
             key = f'{test}_c{round(100 * c):02d}'
-            v = breakdown_variant(A0_of[c], sigma, P, sizes, test)
-            out.update({f'{key}__{k}': val for k, val in v.items()})
-            summary[key] = dict(test=test, contrast=c, A0=A0_of[c],
-                                rows=[dict(adaptor_RFs=float(k), pool_share=float(s), beta_ratio=float(br), r2=float(r2))
-                                      for (k, br, r2), s in zip(v['summary'], v['shares'])])
-            print(f"  {key}: " + '; '.join(f"{k:.2f} RFs ({s:.0%} of pool): beta ratio {br:.3f}, R2 {r2:.3f}"
-                                         for (k, br, r2), s in zip(v['summary'], v['shares'])))
-    ref = os.path.join(RESULTS_DIR, 'power_law.npz')
-    if os.path.exists(ref):
-        d = np.load(ref)
-        key = f'large_c{round(100 * PROBE_CONTRAST):02d}'
-        err = max(np.max(np.abs(out[f'{key}__curves'] - d['nb_curves'])), np.max(np.abs(out[f'{key}__y'] - d['nb_y'])),
-                  np.max(np.abs(out[f'{key}__summary'][:, 1:] - d['nb_summary'][:, 1:])))
-        summary['check_large_probe_contrast_vs_figure_2_max_abs_diff'] = float(err)
-        print(f"  check: large-test, c = {PROBE_CONTRAST:g} variant vs Figure 2: max abs difference {err:.1e}")
-        assert err < 1e-10
-    os.makedirs(RESULTS_DIR, exist_ok=True)
-    np.savez(os.path.join(RESULTS_DIR, 'breakdown_variants.npz'), keys=np.array(sorted({k.split('__')[0] for k in out})),
-             adaptor_sizes=np.array(sizes), n_sets=N_SETS, **out)
-    commit, dirty = git_info()
+            v = breakdown_variant(A0(c), sigma, P, sizes, test)
+            var.update({f'{key}__{k}': val for k, val in v.items()})
+            var_summary[key] = [dict(adaptor_RFs=float(k), percent_adapted=float(sh), beta_ratio=float(br), r2=float(r2))
+                                for (k, br, r2), sh in zip(v['summary'], v['shares'])]
+    err_v = np.max(np.abs(var[f'large_c{round(100 * PROBE_CONTRAST):02d}__y'] - row1['y']))
+    assert err_v < 1e-12, 'the large-test variant at PROBE_CONTRAST must equal Figure 2 row 1'
+    np.savez(os.path.join(RESULTS_DIR, 'breakdown_variants.npz'), keys=np.array(sorted({k.split('__')[0] for k in var})),
+             adaptor_sizes=np.array(sizes), n_sets=N_SETS, **var)
     with open(os.path.join(RESULTS_DIR, 'breakdown_variants.json'), 'w') as f:
-        json.dump(dict(script='analysis/power_law.py --variants', date=datetime.datetime.now().isoformat(timespec='seconds'),
-                       git_commit=commit, git_dirty=dirty, sigma=sigma, beta=NORMATIVE_BETA, n_sets=N_SETS,
-                       adaptor_sizes_RFs=sizes, sizes_rule=f'give {list(ADAPTED_SHARES)} of the pool with a large test '
-                                                          f'at contrast {PROBE_CONTRAST:g}',
-                       variants=summary), f, indent=2, default=float)
-    print(f"Saved {os.path.join(RESULTS_DIR, 'breakdown_variants.npz')}")
+        json.dump(dict(script='analysis/power_law.py (closed_form_breakdown)', **record, adaptor_sizes_RFs=sizes,
+                       variants=var_summary), f, indent=2, default=float)
+    print(f"Saved breakdown.npz and breakdown_variants.npz to {RESULTS_DIR}")
 
 
 def git_info():
@@ -411,13 +408,16 @@ def git_info():
     return commit, dirty
 
 
-def draw_figures(out_dir):
-    '''Draws Figures 1 and 2 from out_dir/power_law.npz with the scripts in figures/.'''
+def draw_figures(out_dir, figures=('circuit', 'breakdown', 'variants')):
+    '''Draws Figure 1 (out_dir/power_law.npz), Figure 2 (breakdown.npz) and its variants
+    (breakdown_variants.npz) with the scripts in figures/.'''
     sys.path.insert(0, os.path.join(REPO_ROOT, 'figures'))
     import fig_power_law_circuit
     import fig_power_law_breakdown
-    for module in (fig_power_law_circuit, fig_power_law_breakdown):
-        for path in module.main(out_dir):
+    import fig_power_law_breakdown_variants
+    modules = dict(circuit=fig_power_law_circuit, breakdown=fig_power_law_breakdown, variants=fig_power_law_breakdown_variants)
+    for name in figures:
+        for path in modules[name].main(out_dir):
             print(path)
 
 
@@ -453,16 +453,11 @@ def breakdown_section(smoke=False):
     R_rate, rate_info = rate_homeostasis()
     x_rate, y_rate = pooled_log_ratios(P, R_rate)
     fits_rate = power_law_fits(x_rate, y_rate)
-    print("Normalization breakdown (closed form)...")
-    A0 = float(np.linalg.norm(stim_gen.oriented_drive(0.0, PROBE_CONTRAST, 'adapt CRF only')[:N_RF]))
-    nb = normalization_breakdown(A0, dyn.sigma, P)
 
     for name, f in (('covariance homeostasis', fits_cov), ('covariance homeostasis, pairs of A-C only', fits_cov_abc),
                     ('firing-rate homeostasis', fits_rate)):
         print(f"  {name}: all points beta = {f['beta']:.3f}, R2 = {f['r2']:.3f} (n = {f['n']}); "
               f"|x| <= {RESTRICTED_FIT_RANGE:g}: beta = {f['beta_in']:.3f}, R2 = {f['r2_in']:.3f} (n = {f['n_in']})")
-    for s, br, r2 in nb['nb_summary']:
-        print(f"  normalization, {s:.0%} of pool adapted: beta_after / beta_before = {br:.3f}, R2 = {r2:.3f}")
 
     os.makedirs(out_dir, exist_ok=True)
     envs = list(ENVIRONMENTS)
@@ -472,7 +467,7 @@ def breakdown_section(smoke=False):
              density_probes=np.array([P[e] for e in envs]),
              R_cov=np.array([R_cov[e] for e in envs]), g_cov=np.array([g_cov[e] for e in envs]),
              x_cov=x_cov, y_cov=y_cov, R_rate=np.array([R_rate[e] for e in envs]), x_rate=x_rate, y_rate=y_rate,
-             fit_range=RESTRICTED_FIT_RANGE, **nb)
+             fit_range=RESTRICTED_FIT_RANGE)
     commit, dirty = git_info()
     params = dict(
         script='analysis/power_law.py', date=datetime.datetime.now().isoformat(timespec='seconds'),
@@ -490,10 +485,7 @@ def breakdown_section(smoke=False):
                               theta_over_m0=RATE_HOMEOSTASIS_THETA, contrast=0.8, single_RF=True, noise_free=True,
                               measure='||floor(y)^2||', fits=fits_rate,
                               **{k: v for k, v in rate_info.items()}),
-        normalization=dict(beta=NORMATIVE_BETA, C=nb['nb_C'], A0=A0, sigma=dyn.sigma, n_sets=N_SETS,
-                           adapted_shares=list(ADAPTED_SHARES), scatter_shares=list(SCATTER_SHARES),
-                           summary_columns=['share', 'beta_after/beta_before (all points)', 'R2 (all points)'],
-                           summary=nb['nb_summary'].tolist()))
+        figure_2='closed form, results/power_law/breakdown.npz (closed_form_breakdown)')
     with open(os.path.join(out_dir, 'params.json'), 'w') as f:
         json.dump(params, f, indent=2, default=float)
     print(f"Saved to {out_dir} ({time.time() - t_start:.0f} s)")
@@ -504,16 +496,20 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('--smoke', action='store_true', help=f'{SMOKE_DURATION:g}-ms adaptation, saved separately')
     parser.add_argument('--plot', action='store_true', help='redraw the figures from the saved results')
-    parser.add_argument('--variants', action='store_true', help='Figure 2 variants only (closed form)')
+    parser.add_argument('--closed-form', '--variants', dest='closed_form', action='store_true',
+                        help='Figure 2 and its variants only (closed form, no simulation)')
     args = parser.parse_args()
-    if args.variants:
-        breakdown_variants()
-        sys.path.insert(0, os.path.join(REPO_ROOT, 'figures'))
-        import fig_power_law_breakdown_variants
-        print('\n'.join(fig_power_law_breakdown_variants.main()))
+    if args.closed_form:
+        closed_form_breakdown()
+        draw_figures(RESULTS_DIR, ('breakdown', 'variants'))
         sys.exit(0)
-    out = RESULTS_DIR + ('_smoke' if args.smoke else '')
-    if not args.plot:
-        out = breakdown_section(smoke=args.smoke)
-    draw_figures(out)
+    if args.plot:
+        draw_figures(RESULTS_DIR + ('_smoke' if args.smoke else ''))
+        sys.exit(0)
+    out = breakdown_section(smoke=args.smoke)
+    if args.smoke:
+        draw_figures(out, ('circuit',))
+    else:
+        closed_form_breakdown()
+        draw_figures(out)
     # Dario_fig3(dyn, stim_gen)   # contrast response functions (not part of this section)
