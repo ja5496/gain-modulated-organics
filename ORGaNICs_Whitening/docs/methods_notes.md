@@ -580,7 +580,8 @@ A–C are the original Fig. 4 environments and remain the set used by the analyt
 Closed form, no simulation (`closed_form_breakdown` in `analysis/power_law.py`, saved to
 `results/power_law/breakdown.npz`).
 
-- **Drive:** $A = Cp^\beta$ with $\beta = -0.31$, and $C$ set so that the rarest probe is unadapted.
+- **Drive:** $A = Cp^B$ with $B = -0.25$ (the exponent is called $B$ in the figures; $-0.31$ until
+  December 2026), and $C$ set so that the rarest probe is unadapted.
 - **Normalization:** the large test stimulus covers 6 receptive-field sets, and the adaptor covers
   $k$ of them. "% adapted" is the fraction $k/6$ of the principal neurons in the normalization pool
   that were exposed to the adaptor.
@@ -607,19 +608,19 @@ normalization denominator including $\sigma^2$. That gave labels of 20–95% for
 | covariance homeostasis | −0.147 | 0.833 | −0.171 | 0.593 |
 | firing-rate homeostasis | −0.227 | 0.903 | −0.302 | 0.877 |
 
-Figure 2, row 1 ($c = 0.8$):
+Figure 2, row 1 ($c = 0.8$, $B = -0.25$):
 
 | % adapted ($k/6$) | 20% | 40% | 60% | 80% | 100% |
 |---|---|---|---|---|---|
-| $\beta_\text{after}/\beta_\text{before}$ | 0.968 | 0.924 | 0.858 | 0.737 | 0.323 |
-| $R^2$ | 1.000 | 0.998 | 0.993 | 0.980 | 0.902 |
+| $B_\text{after}/B_\text{before}$ | 0.957 | 0.899 | 0.813 | 0.661 | 0.228 |
+| $R^2$ | 1.000 | 0.997 | 0.992 | 0.978 | 0.909 |
 
 Figure 2, row 2 (100% adapted):
 
 | contrast | 5% | 10% | 20% | 40% | 80% |
 |---|---|---|---|---|---|
-| $\beta_\text{after}/\beta_\text{before}$ | 0.984 | 0.944 | 0.829 | 0.604 | 0.323 |
-| $R^2$ | 1.000 | 0.999 | 0.990 | 0.960 | 0.902 |
+| $B_\text{after}/B_\text{before}$ | 0.979 | 0.925 | 0.776 | 0.506 | 0.228 |
+| $R^2$ | 1.000 | 0.999 | 0.989 | 0.958 | 0.909 |
 
 - Single run (one noise seed and one stimulus seed); no uncertainty across seeds yet.
 - Runtime 97 s.

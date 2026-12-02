@@ -38,6 +38,8 @@ REDS = LinearSegmentedColormap.from_list('reds_to_rdylbu_end', ['#FCC5B0', CMAP(
 OUTLINE = [pe.Stroke(linewidth=1.8, foreground='0.35'), pe.Normal()]   # keeps pale colours visible
 FIG2_HEIGHT = 2 * FIG_HEIGHT + 4 * MM
 SKETCH_LEGEND_SIZE = 9   # colour keys under the sketches (a, e)
+SKETCH_SPAN = 3.4        # horizontal extent of the sketch diagonal (panel width 4): narrower = steeper
+SKETCH_GAP = 0.2         # minimum gap between neighbouring gratings (data units)
 
 
 def size_colors(n):
@@ -108,10 +110,10 @@ def grating(ax, cx, cy, radius, contrast, outline, period=0.32, theta=np.pi / 4,
                             path_effects=[pe.Stroke(linewidth=2.3, foreground='0.35'), pe.Normal()]))   # dark edge, as the curves
 
 
-def sketch(ax, radii, contrasts, outlines, handles, labels, gap=0.12, margin=0.05):
-    '''Colour key at the bottom of ax and, above it, three gratings on a diagonal (top left to bottom
-    right), scaled up together (keeping the ratios of radii) to the largest size that fits without
-    overlapping. Called after the layout is fixed, so one data unit has the same length in x and y.'''
+def sketch_region(ax, handles, labels, margin=0.05, legend_gap=0.12):
+    '''Colour key at the bottom of ax; returns the (y_lo, y_hi) band above it for the gratings. Called
+    after the layout is fixed, so one data unit has the same length in x and y (equal in all panels
+    of the same width).'''
     box = ax.get_window_extent()
     top = 4.0 * box.height / box.width
     ax.set_xlim(0, 4)
@@ -120,25 +122,36 @@ def sketch(ax, radii, contrasts, outlines, handles, labels, gap=0.12, margin=0.0
                        frameon=False)
     ax.figure.canvas.draw()
     legend_top = ax.transData.inverted().transform((0, legend.get_window_extent().y1))[1]
-    y_lo, y_hi = legend_top + gap, top - margin
-    shape = np.asarray(radii, float) / max(radii)
+    return legend_top + legend_gap, top - margin
 
-    def placement(scale):
-        r = scale * shape
-        c1 = np.array([margin + r[0], y_hi - r[0]])
-        c3 = np.array([4 - margin - r[2], y_lo + r[2]])
-        c2 = c1 + (c3 - c1) * (r[0] + r[1] + gap) / (r[0] + 2 * r[1] + r[2] + 2 * gap)
-        fits = (np.linalg.norm(c2 - c1) >= r[0] + r[1] + gap and np.linalg.norm(c3 - c2) >= r[1] + r[2] + gap
-                and c1[1] - r[0] >= y_lo and c3[1] + r[2] <= y_hi)
-        return fits, r, (c1, c2, c3)
 
-    lo, hi = 0.05, 4.0   # bisect the largest scale that fits
+def diagonal(radii, band, span=SKETCH_SPAN, gap=SKETCH_GAP):
+    '''Centres of three circles on a diagonal (top left to bottom right) within the band (y_lo, y_hi)
+    and a horizontal span of width span centred in the panel; returns (fits, centres).'''
+    y_lo, y_hi = band
+    x_lo = (4 - span) / 2
+    r = np.asarray(radii, float)
+    c1 = np.array([x_lo + r[0], y_hi - r[0]])
+    c3 = np.array([4 - x_lo - r[2], y_lo + r[2]])
+    c2 = c1 + (c3 - c1) * (r[0] + r[1] + gap) / (r[0] + 2 * r[1] + r[2] + 2 * gap)
+    fits = (np.linalg.norm(c2 - c1) >= r[0] + r[1] + gap and np.linalg.norm(c3 - c2) >= r[1] + r[2] + gap
+            and c1[1] - r[0] >= y_lo and c3[1] + r[2] <= y_hi and c1[0] <= c3[0])
+    return fits, (c1, c2, c3)
+
+
+def largest_scale(shape, band):
+    '''Largest factor s for which circles of radii s * shape fit on the diagonal (bisection).'''
+    lo, hi = 0.01, 4.0
     for _ in range(50):
         mid = 0.5 * (lo + hi)
-        lo, hi = (mid, hi) if placement(mid)[0] else (lo, mid)
-    _, r, centres = placement(lo)
-    for (cx, cy), ri, c, color in zip(centres, r, contrasts, outlines):
-        grating(ax, cx, cy, ri, c, color)
+        lo, hi = (mid, hi) if diagonal(mid * np.asarray(shape), band)[0] else (lo, mid)
+    return lo
+
+
+def draw_gratings(ax, radii, band, contrasts, outlines):
+    _, centres = diagonal(radii, band)
+    for (cx, cy), r, c, color in zip(centres, radii, contrasts, outlines):
+        grating(ax, cx, cy, r, c, color)
 
 
 def draw(d):
@@ -173,11 +186,14 @@ def draw(d):
     fig.canvas.draw()
     fig.set_layout_engine('none')   # freeze the layout so the sketches can be drawn to scale
 
-    # Sketches: the three conditions of each row's scatter panel, outlined in their colours
-    sketch(s1, radii=(0.3, 0.45, 0.62), contrasts=(0.8, 0.8, 0.8),
-           outlines=[colors1[i] for i in idx1], handles=key1[0], labels=key1[1])
-    sketch(s2, radii=(1.0, 1.0, 1.0), contrasts=tuple(d['scatter_contrasts']),
-           outlines=[colors2[i] for i in idx2], handles=key2[0], labels=key2[1])
+    # Sketches: the three conditions of each row's scatter panel, outlined in their colours. One common
+    # scale, so the row-2 gratings (all large) have the radius of the largest row-1 grating.
+    band1 = sketch_region(s1, *key1)
+    band2 = sketch_region(s2, *key2)
+    shape1, shape2 = np.array([0.3, 0.45, 0.62]) / 0.62, np.ones(3)
+    scale = min(largest_scale(shape1, band1), largest_scale(shape2, band2))
+    draw_gratings(s1, scale * shape1, band1, (0.8, 0.8, 0.8), [colors1[i] for i in idx1])
+    draw_gratings(s2, scale * shape2, band2, tuple(d['scatter_contrasts']), [colors2[i] for i in idx2])
     check_ticks(fig)
     return fig
 

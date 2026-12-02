@@ -92,7 +92,7 @@ ENVIRONMENTS = {'A': (30.0, 6.0), 'B': (90.0, 3.0), 'C': (150.0, 1.5),
 ENVIRONMENTS_ABC = {k: ENVIRONMENTS[k] for k in 'ABC'}
 PAIRS = list(itertools.combinations(ENVIRONMENTS, 2))   # environment pairs (X, Y) of the power-law test
 RATE_HOMEOSTASIS_THETA = 0.3   # firing-rate homeostasis target, theta / m0 (m0: unadapted mean rate, uniform env)
-NORMATIVE_BETA = -0.31         # exponent of the power law imposed on the effective drive (Figure 2)
+NORMATIVE_BETA = -0.25         # exponent B of the power law imposed on the effective drive (Figure 2)
 ADAPTED_SHARES = (0.2, 0.4, 0.6, 0.8, 1.0)    # Figure 2 row 1: fraction k / N_SETS of the pool's principal
                                               # neurons (RFs covered by the large test) that were adapted
 SCATTER_SHARES = (0.2, 0.6, 1.0)              # low / medium / high (row 1, scatter panel)
