@@ -148,8 +148,7 @@ def largest_scale(shape, band):
     return lo
 
 
-def draw_gratings(ax, radii, band, contrasts, outlines):
-    _, centres = diagonal(radii, band)
+def draw_gratings(ax, radii, centres, contrasts, outlines):
     for (cx, cy), r, c, color in zip(centres, radii, contrasts, outlines):
         grating(ax, cx, cy, r, c, color)
 
@@ -192,8 +191,11 @@ def draw(d):
     band2 = sketch_region(s2, *key2)
     shape1, shape2 = np.array([0.3, 0.45, 0.62]) / 0.62, np.ones(3)
     scale = min(largest_scale(shape1, band1), largest_scale(shape2, band2))
-    draw_gratings(s1, scale * shape1, band1, (0.8, 0.8, 0.8), [colors1[i] for i in idx1])
-    draw_gratings(s2, scale * shape2, band2, tuple(d['scatter_contrasts']), [colors2[i] for i in idx2])
+    # Same centres in both panels (row 2's diagonal, shifted by any difference between the two bands)
+    centres2 = np.array(diagonal(scale * shape2, band2)[1])
+    centres1 = centres2 + np.array([0.0, band1[1] - band2[1]])
+    draw_gratings(s1, scale * shape1, centres1, (0.8, 0.8, 0.8), [colors1[i] for i in idx1])
+    draw_gratings(s2, scale * shape2, centres2, tuple(d['scatter_contrasts']), [colors2[i] for i in idx2])
     check_ticks(fig)
     return fig
 
