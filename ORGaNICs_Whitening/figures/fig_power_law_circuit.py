@@ -40,6 +40,8 @@ def check_ticks(fig):
     '''Fail if any axis shows more than MAX_TICKS labelled ticks.'''
     fig.canvas.draw()
     for ax in fig.axes:
+        if not ax.axison:   # hidden axes (sketch panels) show no ticks
+            continue
         for axis in (ax.xaxis, ax.yaxis):
             lo, hi = sorted(axis.get_view_interval())
             n = sum(1 for t, lab in zip(axis.get_majorticklocs(), axis.get_majorticklabels())
