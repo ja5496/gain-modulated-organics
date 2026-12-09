@@ -330,9 +330,9 @@ if __name__ == "__main__":
              label='Uniform', alpha=0.85)
     ax3.hist(g_opt_bias, bins=20, color='#228B22',  rwidth=0.9,
              label='Biased',  alpha=0.70)
-    ax3.set_xlabel("Gain Value", fontsize=14, fontweight='bold')
+    ax3.set_xlabel("Gain value", fontsize=14, fontweight='bold')
     ax3.set_ylabel("Count",      fontsize=14, fontweight='bold')
-    ax3.set_title("Gain Distribution", fontsize=13, fontweight='bold')
+    ax3.set_title("Gain distribution", fontsize=13, fontweight='bold')
     ax3.legend(fontsize=11)
     ax3.grid(False)
     for spine in ax3.spines.values():
@@ -350,8 +350,8 @@ if __name__ == "__main__":
     mu_bias = get_mu(stimuli_bias, W, g_opt_bias)
 
     fig_mu, ax_mu = plt.subplots(figsize=(6, 3))
-    ax_mu.plot(mu_uni,  label='uniform')
-    ax_mu.plot(mu_bias, label='biased')
+    ax_mu.plot(mu_uni,  label='Uniform')
+    ax_mu.plot(mu_bias, label='Biased')
     ax_mu.set_xlabel("Neuron"); ax_mu.set_ylabel("mu"); ax_mu.legend(); plt.tight_layout(); plt.show()
 
     
@@ -382,12 +382,12 @@ if __name__ == "__main__":
     gain_feedback_bias = - M_bias @ mu_bias
 
     fig_gf, ax_gf = plt.subplots(figsize=(6, 3))
-    ax_gf.plot(gain_feedback_uni,  label='uniform',
+    ax_gf.plot(gain_feedback_uni,  label='Uniform',
                color='#0b3d91', linewidth=3.0)
-    ax_gf.plot(gain_feedback_bias, label='biased',
+    ax_gf.plot(gain_feedback_bias, label='Biased',
                color='#b35900', linewidth=3.0)
-    ax_gf.set_xlabel("Neuron Index", fontsize=16, fontweight='bold')
-    ax_gf.set_ylabel("Gain Feedback", fontsize=16, fontweight='bold')
+    ax_gf.set_xlabel("Neuron index", fontsize=16, fontweight='bold')
+    ax_gf.set_ylabel("Gain feedback", fontsize=16, fontweight='bold')
     ax_gf.tick_params(axis='both', width=2.5, length=6, labelsize=12)
     for spine in ax_gf.spines.values():
         spine.set_edgecolor('black')
@@ -480,12 +480,12 @@ if __name__ == "__main__":
 
     axes[0, 0].hist(uni_angles_deg,  bins=bins_hist, weights=weights_uni,
                     color='black', rwidth=0.9)
-    axes[0, 0].set_title("Uniform Ensemble",  fontweight='bold', fontsize=18)
+    axes[0, 0].set_title("Uniform ensemble",  fontweight='bold', fontsize=18)
     axes[0, 0].set_ylabel("Probability", fontsize=18)
 
     axes[0, 1].hist(bias_angles_deg, bins=bins_hist, weights=weights_bias,
                     color='black', rwidth=0.9)
-    axes[0, 1].set_title("Biased Ensemble", fontweight='bold', fontsize=18)
+    axes[0, 1].set_title("Biased ensemble", fontweight='bold', fontsize=18)
 
     for ax in axes[0]:
         ax.set_xlim(bins_hist[0], bins_hist[-1])
@@ -507,7 +507,7 @@ if __name__ == "__main__":
         ymin, ymax = ax.get_ylim()
         ax.set_ylim(ymin - 0.05 * (ymax - ymin), ymax)
         ax.grid(False)
-        ax.set_xlabel("Stimulus Orientation (°)", fontsize=18)
+        ax.set_xlabel("Stimulus orientation (°)", fontsize=18)
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
 
@@ -559,9 +559,9 @@ if __name__ == "__main__":
              color='#333333', linewidth=2.5, label='Uniform')
     ax2.plot(x_neuron[sort_neuron_idx], norm_avg_bias2[sort_neuron_idx],
              color='#800020', linewidth=2.5, label='Biased')
-    ax2.set_title("Average Activity (Biased Ensemble)", fontweight='bold', fontsize=18)
-    ax2.set_ylabel("Normalized Response", fontweight='bold', fontsize=14)
-    ax2.set_xlabel("Neuron Preference (deg)",  fontweight='bold', fontsize=14)
+    ax2.set_title("Average activity (biased ensemble)", fontweight='bold', fontsize=18)
+    ax2.set_ylabel("Normalized response", fontweight='bold', fontsize=14)
+    ax2.set_xlabel("Neuron preference (deg)",  fontweight='bold', fontsize=14)
     ax2.set_xlim(-90, 90)
     ax2.legend(loc='upper right')
     ax2.grid(False)
@@ -572,7 +572,7 @@ if __name__ == "__main__":
     ax_shift.axhline(0, color='grey', linestyle='-', linewidth=1.5, zorder=1)
     ax_shift.plot(bin_numbers, peak_shifts, 'o-', color='#00008B',
                   linewidth=2.5, markersize=8, zorder=2)
-    ax_shift.set_title("Tuning Shifts", fontweight='bold', fontsize=18)
+    ax_shift.set_title("Tuning shifts", fontweight='bold', fontsize=18)
     ax_shift.set_ylabel("Degrees", fontweight='bold', fontsize=14)
     ax_shift.set_xlabel("Bin", fontweight='bold', fontsize=14)
     ax_shift.set_xticks(bin_numbers)

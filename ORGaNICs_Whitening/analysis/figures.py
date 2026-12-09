@@ -272,7 +272,7 @@ def plot_eigenvalue_diagnostic():
                      linewidth=2.5, markersize=6, label=name)
     ax_spec.set_yscale('log')
     ax_spec.set_ylim(bottom=PLOT_FLOOR / 2)
-    ax_spec.set_title("Eigenvalue Spectrum", fontsize=24, fontweight='bold')
+    ax_spec.set_title("Eigenvalue spectrum", fontsize=24, fontweight='bold')
     ax_spec.set_xticks([])
     ax_spec.set_ylabel("Eigenvalue", fontsize=18, fontweight='bold')
     ax_spec.tick_params(axis='y', labelsize=20, width=AXIS_WIDTH, length=8)
@@ -288,7 +288,7 @@ def plot_eigenvalue_diagnostic():
         ax_fano.plot(rank_idx, np.clip(fano_spectra[fano], PLOT_FLOOR, None), 'o-', color=color,
                      linewidth=2.5, markersize=6, label=f"Fano = {fano:g}")
     ax_fano.set_yscale('log')
-    ax_fano.set_title("Eigenvalue Spectrum", fontsize=24, fontweight='bold')
+    ax_fano.set_title("Eigenvalue spectrum", fontsize=24, fontweight='bold')
     ax_fano.set_xticks([])
     ax_fano.tick_params(axis='y', labelsize=20, width=AXIS_WIDTH, length=8)
     ax_fano.legend(fontsize=18, frameon=False)
@@ -334,7 +334,7 @@ def plot_eigenvector_heatmaps():
         ax.tick_params(labelsize=10)
         fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
 
-    fig.suptitle(r"Eigenvectors $E$ of the Uniform-Ensemble Covariance ($\mathrm{Cov} = E\,\mathrm{diag}(\lambda)\,E^T$)",
+    fig.suptitle(r"Eigenvectors $E$ of the uniform-ensemble covariance ($\mathrm{Cov} = E\,\mathrm{diag}(\lambda)\,E^T$)",
                  fontsize=15, fontweight='bold')
     plt.tight_layout()
     return fig
@@ -726,8 +726,8 @@ def plot_crf_surround_schematic(radius=1.0, n_surround=6, gap=0.55, save_path=No
 
     # ---- legend: which color represents which mechanism (text colored to match its line) ----
     legend_handles = [
-        Line2D([0], [0], color=ADAPT_COLOR, linewidth=LOOP_LW + 1, label='Local Adaptation'),
-        Line2D([0], [0], color=NORM_COLOR, linewidth=BAR_LW * 0.6, label='Global Normalization'),
+        Line2D([0], [0], color=ADAPT_COLOR, linewidth=LOOP_LW + 1, label='Local adaptation'),
+        Line2D([0], [0], color=NORM_COLOR, linewidth=BAR_LW * 0.6, label='Global normalization'),
     ]
     legend = ax.legend(handles=legend_handles, loc='center left', bbox_to_anchor=(1.03, 0.5),
                         fontsize=19, frameon=False, handlelength=2.2, labelspacing=1.6,
@@ -812,7 +812,7 @@ def plot_crf_surround_normalization_schematic(radius=1.0, n_surround=6, gap=0.18
                                 fill_alpha=0.9, zorder=5))
     ax.text(*hub_center, 'N', color='white', fontsize=20, fontweight='bold',
             ha='center', va='center', zorder=6)
-    ax.text(hub_center[0], hub_center[1] - hub_r * 1.5, 'pooled normalization',
+    ax.text(hub_center[0], hub_center[1] - hub_r * 1.5, 'Pooled normalization',
             color=POOL_COLOR, fontsize=15, fontweight='bold', ha='center', va='top', zorder=6)
 
     # ---- the flower itself (identical to plot_crf_surround_schematic) ----
@@ -844,7 +844,7 @@ def plot_crf_surround_normalization_schematic(radius=1.0, n_surround=6, gap=0.18
     # all seven badges are identical, so labeling one labels the mechanism.
     top_cx, top_cy = surround_centers[0]
     bx, by = top_cx + badge_dx, top_cy + badge_dy
-    ax.annotate('local gain\n(independent per RF)', xy=(bx, by),
+    ax.annotate('Local gain\n(independent per RF)', xy=(bx, by),
                 xytext=(bx - 0.9 * radius, by + 0.55 * radius),
                 color=GAIN_COLOR, fontsize=13, fontweight='bold', ha='right', va='center',
                 arrowprops=dict(arrowstyle='-', color=GAIN_COLOR, linewidth=1.5), zorder=7)
@@ -1093,7 +1093,7 @@ def generate_ellipse_norm_schamatic(save_path=None):
     ax_norm.minorticks_off()   # log-scale axes auto-add minor ticks; set_xticks([]) alone
                                 # only clears the majors, leaving stray tick marks visible
     ax_norm.set_title('Normalization', fontsize=24, fontweight='bold')
-    ax_norm.set_xlabel('contrast', fontsize=18, fontweight='bold')
+    ax_norm.set_xlabel('Contrast', fontsize=18, fontweight='bold')
 
     # ---- "+" between the two panels ----
     ax_plus.text(0.5, 0.5, '+', fontsize=48, fontweight='bold', color='black',
@@ -1110,7 +1110,7 @@ def generate_ellipse_norm_schamatic(save_path=None):
 
     # "LGN" over "Drive": vertical half-gap set from one line's own measured height, so the
     # two lines sit snugly stacked regardless of font/DPI changes.
-    word_w0, word_h = m.measure('Drive', WORD_FONTSIZE)
+    word_w0, word_h = m.measure('drive', WORD_FONTSIZE)
     dy = 0.55 * word_h
     stack_h = word_h + 2 * dy   # tight vertical extent of the two-line block itself
 
@@ -1144,7 +1144,7 @@ def generate_ellipse_norm_schamatic(save_path=None):
     word_w = max(word_w0, m.measure('LGN', WORD_FONTSIZE)[0])
     center_x = cur_x + word_w / 2
     m.place('LGN', center_x, 0.5 + dy, PASTEL_BLUE, WORD_FONTSIZE, ha='center')
-    m.place('Drive', center_x, 0.5 - dy, PASTEL_BLUE, WORD_FONTSIZE, ha='center')
+    m.place('drive', center_x, 0.5 - dy, PASTEL_BLUE, WORD_FONTSIZE, ha='center')
     cur_x = cur_x + word_w + pad_x
 
     t_close = m.place(')', cur_x, 0.5, 'black', paren_fontsize, fontweight='normal')

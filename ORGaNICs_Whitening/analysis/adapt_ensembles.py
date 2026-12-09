@@ -391,8 +391,8 @@ if __name__ == "__main__":
     fig_gopt, ax_gopt = plt.subplots(figsize=(9, 5))
     for i, gi in enumerate(gain_subset_idx):
         ax_gopt.plot(time_steps, g_cRF_hist[gi, :], color=subset_colors[i], linewidth=3.0)
-    ax_gopt.set_ylabel("Gain Subset", fontsize=18, fontweight='bold')
-    ax_gopt.set_xlabel("Time Step", fontsize=18, fontweight='bold')
+    ax_gopt.set_ylabel("Gain subset", fontsize=18, fontweight='bold')
+    ax_gopt.set_xlabel("Time step", fontsize=18, fontweight='bold')
     ax_gopt.tick_params(axis='both', width=2.5, length=6, labelsize=14)
     ax_gopt.grid(False)
     ax_gopt.spines['top'].set_visible(False)
@@ -555,7 +555,7 @@ if __name__ == "__main__":
     ax_shift.set_xlim(-90, 90)
     ax_shift.set_xticks([-90, 0, 90])
     ax_shift.locator_params(axis='y', nbins=3)
-    ax_shift.set_xlabel("Neuron Preference (°)", fontsize=18)
+    ax_shift.set_xlabel("Neuron preference (°)", fontsize=18)
     ax_shift.set_ylabel(r"$\Delta\theta$", fontsize=18)
     ax_shift.set_title("Tuning repulsion", fontsize=16)
 
@@ -568,7 +568,7 @@ if __name__ == "__main__":
         ax.set_xticks(times, labels=[f"{t // 1000}k" for t in times])
         ax.margins(x=0.15)
         ax.locator_params(axis='y', nbins=4)
-        ax.set_xlabel("Time Step", fontsize=18)
+        ax.set_xlabel("Time step", fontsize=18)
         ax.set_ylabel(ylabel, fontsize=16)
         ax.set_title(title, fontsize=16)
 

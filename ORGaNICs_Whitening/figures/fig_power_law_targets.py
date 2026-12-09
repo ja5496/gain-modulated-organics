@@ -55,8 +55,8 @@ def draw(d):
     ax_b.set_xticks(xs)
     ax_b.set_xticklabels([f'{e}\n({r[i, 2]:.1f}×)' for i, e in enumerate(ENVS)])
     ax_b.set_xlabel('Environment (dynamic range of $A$)')
-    ax_b.set_ylabel('rms error of $\\ln A$')
-    ax_b.text(0.03, 0.03, "grey/black: $z'$ unconstrained", transform=ax_b.transAxes, fontsize=5)
+    ax_b.set_ylabel('RMS error of $\\ln A$')
+    ax_b.text(0.03, 0.03, "Grey/black: $z'$ unconstrained", transform=ax_b.transAxes, fontsize=5)
     ax_b.legend(loc='upper right', fontsize=5)
 
     # c: A(s) target vs circuit
@@ -87,7 +87,7 @@ def draw(d):
     ax_d.set_xticks([0, 90, 180])
     ax_d.set_xlabel('Orientation read by frame vector (°)')
     ax_d.set_ylabel(r'$\theta_i$ (self-consistent / uniform)')
-    ax_d.text(0.03, 0.03, 'open: pinned gain (lower bound)', transform=ax_d.transAxes, fontsize=5)
+    ax_d.text(0.03, 0.03, 'Open: pinned gain (lower bound)', transform=ax_d.transAxes, fontsize=5)
     ax_d.legend(loc='lower right', fontsize=5, markerscale=1.5)
 
     panel_letters(axes, x=-0.3)

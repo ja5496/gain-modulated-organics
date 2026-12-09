@@ -169,8 +169,8 @@ if __name__ == "__main__":
     fig_gopt, ax_gopt = plt.subplots(figsize=(9, 5))
     for i, gi in enumerate(gain_subset_idx):
         ax_gopt.plot(time_steps, g_cRF_hist[gi, :], color=subset_colors[i], linewidth=3.0)
-    ax_gopt.set_ylabel("Gain Subset", fontsize=18, fontweight='bold')
-    ax_gopt.set_xlabel("Time Step", fontsize=18, fontweight='bold')
+    ax_gopt.set_ylabel("Gain subset", fontsize=18, fontweight='bold')
+    ax_gopt.set_xlabel("Time step", fontsize=18, fontweight='bold')
     ax_gopt.tick_params(axis='both', width=2.5, length=6, labelsize=14)
     ax_gopt.grid(False)
     ax_gopt.spines['top'].set_visible(False)
@@ -226,7 +226,7 @@ if __name__ == "__main__":
 
     ax_crf.set_xscale('log')
     ax_crf.set_xlabel("Contrast", fontsize=20)
-    ax_crf.set_ylabel("Norm. Response", fontsize=20)
+    ax_crf.set_ylabel("Norm. response", fontsize=20)
     ax_crf.set_ylim(bottom=0)
     ax_crf.set_yticks([0, 1])
     ax_crf.grid(False)
@@ -284,7 +284,7 @@ if __name__ == "__main__":
                        xycoords=('data', 'axes fraction'), textcoords=('data', 'axes fraction'),
                        arrowprops=dict(arrowstyle='-|>', color='black', linewidth=2.5, mutation_scale=18))
 
-    ax_flank.set_xlabel("Stimulus Orientation", fontsize=20)
+    ax_flank.set_xlabel("Stimulus orientation", fontsize=20)
     ax_flank.set_xlim(0, 180)
     ax_flank.set_xticks([0, 90, 180])
     ax_flank.set_xticklabels(['0', '90', '180'], fontsize=18)
@@ -343,9 +343,9 @@ if __name__ == "__main__":
         ax.tick_params(axis='both', width=2.5, length=6, labelsize=18)
 
     ax_vm.axhline(0, color='grey', linestyle='--', linewidth=1.0, zorder=0)   # rest (y = 0 at zero input)
-    ax_vm.set_ylabel("Norm. Potential", fontsize=20)
+    ax_vm.set_ylabel("Norm. potential", fontsize=20)
     ax_vm.legend(fontsize=10, frameon=False)
-    ax_rate.set_ylabel("Norm. Rate", fontsize=20)
+    ax_rate.set_ylabel("Norm. rate", fontsize=20)
     ax_rate.set_ylim(bottom=0)
     fig_vm.tight_layout()
 

@@ -319,7 +319,7 @@ def compute_uniform_target_covariance(N_RF=13, sigma=0.25, Beta=0.5, stream_leng
         fig, ax = plt.subplots(figsize=(6, 5))
         im = ax.imshow(Covariance, cmap='viridis', aspect='auto')
         plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-        ax.set_title('Uniform Target Covariance', fontsize=14, fontweight='bold')
+        ax.set_title('Uniform target covariance', fontsize=14, fontweight='bold')
         ax.set_xlabel('Neuron index', fontsize=12, fontweight='bold')
         ax.set_ylabel('Neuron index', fontsize=12, fontweight='bold')
         for spine in ax.spines.values():

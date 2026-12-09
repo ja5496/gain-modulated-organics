@@ -390,7 +390,7 @@ def fig_gains(d, params, kind, out_dir):
                 ax.axvline(ms / 1000, color='#7F7F7F', lw=0.4, ls=':', zorder=0)
             n4 = int((g[:, np.argmin(np.abs(t - 4.2))] > ACTIVE_TOL).sum())
             ne = int((g[:, -1] > ACTIVE_TOL).sum())
-            ax.text(0.98, 0.95, f'active: {n4} at 4.2 s, {ne} at {t[-1]:g} s',
+            ax.text(0.98, 0.95, f'Active: {n4} at 4.2 s, {ne} at {t[-1]:g} s',
                     transform=ax.transAxes, ha='right', va='top', fontsize=5.5)
             ymax = max(ymax, float(g.max()))
             if i == 0:
@@ -642,7 +642,7 @@ def steady_state_check(out_dir):
         ax.plot(t, r['g'].mean(axis=0), color='black', lw=1.0)
         ax.set_title(config_label(cfg), fontsize=6)
         ax.set_xlabel('Time after mu settled (s)')
-        ax.text(0.97, 0.97, f'active {active.sum()}/{active.size}\nmean g {r["g"][:, -1].mean():.3g}\n'
+        ax.text(0.97, 0.97, f'Active {active.sum()}/{active.size}\nMean g {r["g"][:, -1].mean():.3g}\n'
                 f'cRF rate at c = 1: {r1 / r0:.2f}', transform=ax.transAxes, ha='right', va='top', fontsize=5.5)
         line = (f"{r['cfg']:28s} F = {r['fano']:.4g}: active {active.sum()}/{active.size} at {t[-1]:g} s, "
                 f"mean g {r['g'][:, -1].mean():.4g}, max {r['g'][:, -1].max():.4g}, "

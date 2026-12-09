@@ -54,7 +54,7 @@ PROBE_CONTRAST = 0.8
 N_PROBES = 90
 
 CONDITIONS = ['adapt CRF only', 'adapt CRF and surround']
-COND_LABEL = {'adapt CRF only': 'cRF only', 'adapt CRF and surround': 'cRF + Surround'}
+COND_LABEL = {'adapt CRF only': 'cRF only', 'adapt CRF and surround': 'cRF + surround'}
 
 
 def adapted_gains(dyn, stim_gen, cond, surround_msg_baseline):
@@ -140,6 +140,6 @@ if __name__ == "__main__":
             ax.tick_params(axis='y', left=False, labelleft=False)
     #axes[0, 0].legend(fontsize=10, frameon=False)
 
-    fig.supxlabel('Stimulus Orientation (deg)', fontsize=20)
+    fig.supxlabel('Stimulus orientation (deg)', fontsize=20)
     plt.tight_layout()
     plt.show()

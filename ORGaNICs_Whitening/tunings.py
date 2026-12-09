@@ -56,9 +56,9 @@ class V1Tunings: # Artificial tuning curves of each neuron
         im = ax.imshow(self.W_yy, aspect='auto', cmap='viridis', origin='upper',
                        extent=[0, self.N-1, theta_deg[-1], theta_deg[0]])
         
-        ax.set_xlabel("Neuron Index")
-        ax.set_ylabel("Preferred Orientation (deg)")
-        ax.set_title("Recurrent Weight Matrix (W_yy)")
+        ax.set_xlabel("Neuron index")
+        ax.set_ylabel("Preferred orientation (deg)")
+        ax.set_title("Recurrent weight matrix (W_yy)")
         plt.colorbar(im, ax=ax, label="Weight", fraction=0.046, pad=0.04)
         
         plt.tight_layout()
@@ -85,9 +85,9 @@ class V1Tunings: # Artificial tuning curves of each neuron
 
         fig, ax = plt.subplots(figsize=(7, 6))
         im = ax.imshow(W_surround, aspect='auto', cmap='viridis', origin='upper')
-        ax.set_xlabel("Neuron Index (across all sets)")
-        ax.set_ylabel("Neuron Index (across all sets)")
-        ax.set_title(f"Block-Diagonal Recurrent Weight Matrix (Surround=True, N_SETS={self.N_SETS})")
+        ax.set_xlabel("Neuron index (across all sets)")
+        ax.set_ylabel("Neuron index (across all sets)")
+        ax.set_title(f"Block-diagonal recurrent weight matrix (Surround=True, N_SETS={self.N_SETS})")
 
         for k in range(1, self.N_SETS):
             ax.axhline(k * self.N - 0.5, color='white', linewidth=0.75)

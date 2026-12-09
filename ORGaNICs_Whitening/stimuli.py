@@ -325,7 +325,7 @@ class StimulusGenerator:
 
         fig, axes = plt.subplots(1, 2, figsize=(14, 6))
         for ax, mat, title in zip(axes, [cov_uni, cov_bias],
-                                  ['Uniform Ensemble', 'Biased Ensemble']):
+                                  ['Uniform ensemble', 'Biased ensemble']):
             im = ax.imshow(mat, cmap='viridis', aspect='auto')
             plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
             ax.set_title(title, fontsize=20, fontweight='bold', pad=12)
@@ -367,7 +367,7 @@ class StimulusGenerator:
 
         fig, axes = plt.subplots(1, 2, figsize=(14, 6))
         for ax, mat, title in zip(axes, [cov_uni, cov_bias],
-                                  ['Uniform Ensemble (CRF)', 'Biased Ensemble (CRF)']):
+                                  ['Uniform ensemble (CRF)', 'Biased ensemble (CRF)']):
             im = ax.imshow(mat, cmap='viridis', aspect='auto')
             plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
             ax.set_title(title, fontsize=20, fontweight='bold', pad=12)
@@ -400,7 +400,7 @@ class StimulusGenerator:
 
         ax.set_xlabel("Orientation (deg)")
         ax.set_ylabel("Response (normalized)")
-        ax.set_title(f"Tuning Curves ({self.num_angles} orientations)")
+        ax.set_title(f"Tuning curves ({self.num_angles} orientations)")
         ax.set_xlim([0, 180])
         ax.set_ylim([0, 1.05])
         ax.grid(True, alpha=0.3)

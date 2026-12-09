@@ -215,15 +215,15 @@ if __name__ == "__main__":
     fig1, ax1 = plt.subplots(1, 1, figsize=(7, 5))
     for si, scale in enumerate(scales):
         ax1.plot(x_sorted, scale_binned[scale][mid_bin][sort_idx],
-                 color=scale_colors[si], linewidth=2, label=f'contrast = {scale}')
-    ax1.set_title(f"Tuning Curve vs Contrast",
+                 color=scale_colors[si], linewidth=2, label=f'Contrast = {scale}')
+    ax1.set_title(f"Tuning curve vs contrast",
                   fontweight='bold')
-    ax1.set_xlabel("Orientation Relative to Stimulus (°)")
+    ax1.set_xlabel("Orientation relative to stimulus (°)")
     ax1.set_ylabel("Response (raw)")
     ax1.set_xlim(-90, 90)
     ax1.legend(fontsize='small')
     ax1.grid(False)
-    fig1.suptitle("Diagnostic 1: Effect of Input Scale on Tuning Curves",
+    fig1.suptitle("Diagnostic 1: effect of input scale on tuning curves",
                   fontweight='bold', fontsize=13)
     plt.tight_layout()
     plt.show()
@@ -266,17 +266,17 @@ if __name__ == "__main__":
                                gridspec_kw={'wspace': 0.1})
     for ax, title, data in zip(
         axes2,
-        ["Uniform Ensemble (a = 0)", "Biased Ensemble (a = 0)"],
+        ["Uniform ensemble (a = 0)", "Biased ensemble (a = 0)"],
         [n_uni_a0, n_bias_a0],
     ):
         for i in range(N_BINS):
             ax.plot(x_sorted, data[i][sort_idx], color=blue_colors[i], linewidth=1.5)
         ax.set_title(title, fontweight='bold')
         ax.set_xlim(-90, 90)
-        ax.set_xlabel("Orientation Relative to Adaptor (°)")
+        ax.set_xlabel("Orientation relative to adaptor (°)")
         ax.grid(False)
-    axes2[0].set_ylabel("Normalized Response")
-    fig2.suptitle("Diagnostic 2: Gain Adaptation Only (a = 0 during probe)",
+    axes2[0].set_ylabel("Normalized response")
+    fig2.suptitle("Diagnostic 2: gain adaptation only (a = 0 during probe)",
                   fontweight='bold', fontsize=13)
     plt.tight_layout()
     plt.show()

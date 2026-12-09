@@ -238,7 +238,7 @@ def Dario_fig3(dyn, stim_gen):
         ax.spines[['left', 'bottom']].set_color('gray')
         ax.tick_params(colors='gray')
 
-    plt.suptitle('Contrast Response After Adaptation', fontsize=14, fontweight='bold')
+    plt.suptitle('Contrast response after adaptation', fontsize=14, fontweight='bold')
     plt.tight_layout()
     plt.show()
 

@@ -177,7 +177,7 @@ def get_response(stimulus, M, Beta=0.5):
 
 CONDITIONS = ['no adaptation', 'adapt CRF only', 'adapt surround only', 'adapt CRF and surround']
 CONDITION_LABEL = {
-    'no adaptation':          'no adaptation',
+    'no adaptation':          'No adaptation',
     'adapt CRF only':         'Classical RF adapted',
     'adapt surround only':    'Surround adapted',
     'adapt CRF and surround': 'RF + surround adapted',
@@ -323,7 +323,7 @@ if __name__ == "__main__":
                 fontsize=11, fontweight='bold', color=COLOR_NONE, ha='center', va='top')
 
     ax_crf.set_xscale('log')
-    ax_crf.set_title("Contrast Response Functions", fontsize=16, fontweight='bold')
+    ax_crf.set_title("Contrast response functions", fontsize=16, fontweight='bold')
     ax_crf.set_xlabel("Contrast", fontsize=14, fontweight='bold')
     ax_crf.set_yticks([])
     ax_crf.grid(False)
@@ -397,11 +397,11 @@ if __name__ == "__main__":
     ax_flank.annotate('', xy=(adaptor_deg, 0.80), xytext=(adaptor_deg, 0.94),
                        xycoords=('data', 'axes fraction'), textcoords=('data', 'axes fraction'),
                        arrowprops=dict(arrowstyle='-|>', color='black', linewidth=2.5, mutation_scale=18))
-    ax_flank.text(adaptor_deg, 0.96, "adaptor", transform=ax_flank.get_xaxis_transform(),
+    ax_flank.text(adaptor_deg, 0.96, "Adaptor", transform=ax_flank.get_xaxis_transform(),
                   fontsize=10, fontweight='bold', color='black', ha='center', va='bottom')
 
-    ax_flank.set_title("Tuning Curve (Flank Neuron)", fontsize=16, fontweight='bold', pad=16)
-    ax_flank.set_xlabel("stimulus orientation (deg)", fontsize=14, fontweight='bold')
+    ax_flank.set_title("Tuning curve (flank neuron)", fontsize=16, fontweight='bold', pad=16)
+    ax_flank.set_xlabel("Stimulus orientation (deg)", fontsize=14, fontweight='bold')
     ax_flank.set_yticks([])
     ax_flank.grid(False)
     ax_flank.spines['top'].set_visible(False)
@@ -479,12 +479,12 @@ if __name__ == "__main__":
 
     axes1s[0, 0].hist(uni_angles_deg,  bins=bins_hist, weights=weights_uni,
                       color='black', rwidth=0.9)
-    axes1s[0, 0].set_title("Uniform Ensemble",  fontweight='bold', fontsize=18)
+    axes1s[0, 0].set_title("Uniform ensemble",  fontweight='bold', fontsize=18)
     axes1s[0, 0].set_ylabel("Probability", fontsize=18)
 
     axes1s[0, 1].hist(bias_angles_deg, bins=bins_hist, weights=weights_bias,
                       color='black', rwidth=0.9)
-    axes1s[0, 1].set_title("Biased Ensemble", fontweight='bold', fontsize=18)
+    axes1s[0, 1].set_title("Biased ensemble", fontweight='bold', fontsize=18)
 
     for ax in axes1s[0]:
         ax.set_xlim(bins_hist[0], bins_hist[-1])
@@ -506,7 +506,7 @@ if __name__ == "__main__":
         ymin, ymax = ax.get_ylim()
         ax.set_ylim(ymin - 0.05 * (ymax - ymin), ymax)
         ax.grid(False)
-        ax.set_xlabel("Stimulus Orientation (°)", fontsize=18)
+        ax.set_xlabel("Stimulus orientation (°)", fontsize=18)
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
 

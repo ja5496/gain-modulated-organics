@@ -79,10 +79,10 @@ def draw(d):
     # b: collapse onto slope -1 against the tuning-weighted probability
     xt, yt, xr = d['collapse_M1_a1_b1_x'], d['collapse_M1_a1_b1_y'], d['collapse_M1_a1_b1_xraw']
     zero_lines(ax_b)
-    ax_b.scatter(xr, yt, s=5, color=COLORS['reference'], alpha=0.5, lw=0, zorder=2, label='vs raw $p$')
+    ax_b.scatter(xr, yt, s=5, color=COLORS['reference'], alpha=0.5, lw=0, zorder=2, label='Vs raw $p$')
     pair_scatter(ax_b, xt, yt)
     lim = np.array([min(xt.min(), xr.min()), max(xt.max(), xr.max())])
-    ax_b.plot(lim, -lim, color='black', lw=0.8, zorder=1, label='slope −1')
+    ax_b.plot(lim, -lim, color='black', lw=0.8, zorder=1, label='Slope −1')
     ax_b.set_xlabel(r'$\log_{10}[\tilde p_X/\tilde p_Y]$ (tuning-weighted)')
     ax_b.set_ylabel(r'$\log_{10}[r_{n,X}/r_{n,Y}]$ at $\theta=\phi_n$')
     handles, labels = ax_b.get_legend_handles_labels()
@@ -94,10 +94,10 @@ def draw(d):
     zero_lines(ax_c)
     pair_scatter(ax_c, xl, yl, filled=exact)
     xs = np.array([xl.min(), xl.max()])
-    ax_c.plot(xs, -xs, color='black', lw=0.8, zorder=1, label='slope −1')
+    ax_c.plot(xs, -xs, color='black', lw=0.8, zorder=1, label='Slope −1')
     ax_c.set_xlabel(r'$\log_{10}[p_X/p_Y]$')
     ax_c.set_ylabel(r'$\log_{10}[R_X/R_Y]$')
-    ax_c.text(0.97, 0.97, 'Labeled line\nopen: a gain pinned at 0', transform=ax_c.transAxes,
+    ax_c.text(0.97, 0.97, 'Labeled line\nOpen: a gain pinned at 0', transform=ax_c.transAxes,
               ha='right', va='top', fontsize=5)
 
     # d: beta vs theta / m0

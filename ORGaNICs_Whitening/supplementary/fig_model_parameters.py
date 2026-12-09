@@ -154,10 +154,10 @@ def draw_layout(ax, ax_txt, info):
                     color='0.35', transform=ax_txt.transAxes)
     ax_txt.plot([0.0, 0.12], [0.1, 0.1], color=norm_c, lw=1.0, transform=ax_txt.transAxes,
                 clip_on=False)
-    ax_txt.text(0.17, 0.1, 'normalization', va='center', fontsize=8, transform=ax_txt.transAxes)
+    ax_txt.text(0.17, 0.1, 'Normalization', va='center', fontsize=8, transform=ax_txt.transAxes)
     ax_txt.plot([0.06], [0.0], 'o', ms=5, mfc='none', mec=adapt_c, mew=1.0,
                 transform=ax_txt.transAxes, clip_on=False)
-    ax_txt.text(0.17, 0.0, 'adaptation', va='center', fontsize=8, transform=ax_txt.transAxes)
+    ax_txt.text(0.17, 0.0, 'Adaptation', va='center', fontsize=8, transform=ax_txt.transAxes)
 
 
 def main():
