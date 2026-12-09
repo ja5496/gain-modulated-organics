@@ -448,6 +448,102 @@ def tuning_summary(curves_uniform, curves_biased, angles_deg, adaptor_deg, neuro
                 shift_mean=shift.mean(axis=0), shift_sem=sem(shift))
 
 
+# Tuning-curve figure columns: (adaptor size, readout, title). Small adaptors are read at steady
+# state (frozen gains), large adaptors during adaptation.
+TC_COLUMNS = (('small', 'steady', "cRF-only"),
+              ('large', 'stream', "cRF and Surround"))
+COLUMN_TITLE_SIZE = 24
+
+
+def plot_tuning_figure(tc_stats, adaptor_deg, n_angles):
+    '''
+    Ensemble histograms (column 1: uniform on top, biased below) and, for each column of
+    TC_COLUMNS, the biased-adapted tuning curves normalized to the uniform-adapted peaks (top) and
+    the tuning shifts (bottom), mean +- SEM across seeds (tc_stats[size, readout]: tuning_summary).
+    The histograms show each ensemble's exact distribution (minimal_ensemble): equal bins for
+    the uniform ensemble, equal non-adaptor bins for the biased one. Returns the figure.
+    '''
+    N_BINS = n_angles
+    # Orientations of each ensemble's minimal stimulus set, relative to the adaptor. num_angles is
+    # odd and the adaptor is one of the presented angles, so they land exactly on the centers of
+    # N_BINS equal bins spanning [-90, 90].
+    rel = lambda idx: wrap_deg(idx * 180.0 / n_angles - adaptor_deg)
+    uni_angles_rel  = rel(minimal_ensemble(UNIFORM_COND, n_angles)[1])
+    bias_angles_rel = rel(minimal_ensemble(BIASED_COND, n_angles)[1])
+    bins_hist = np.linspace(-90, 90, N_BINS + 1)
+    weights_uni  = np.ones_like(uni_angles_rel)  / len(uni_angles_rel)
+    weights_bias = np.ones_like(bias_angles_rel) / len(bias_angles_rel)
+
+    blue_colors = plt.cm.Blues(np.linspace(0.2, 1.0, N_BINS))
+
+    fig_tc, axes_tc = plt.subplots(2, 3, figsize=(13.5, 7.5))
+    ax_uni_hist, ax_bias_hist = axes_tc[:, 0]
+
+    ax_uni_hist.hist(uni_angles_rel, bins=bins_hist, weights=weights_uni, color='black', rwidth=0.9)
+    ax_bias_hist.hist(bias_angles_rel, bins=bins_hist, weights=weights_bias, color='black', rwidth=0.9)
+    # Shared y-scale so the two ensembles' probabilities are directly comparable
+    hist_ymax = max(ax_uni_hist.get_ylim()[1], ax_bias_hist.get_ylim()[1])
+    for ax in (ax_uni_hist, ax_bias_hist):
+        ax.set_ylim(0, hist_ymax)
+        ax.set_yticks([])
+        ax.spines['left'].set_visible(False)
+
+    def column_title(ax, text):
+        '''Bold column title above the panel letter (axes titles hold the letters).'''
+        ax.text(0.5, 1.2, text, transform=ax.transAxes, ha='center', va='bottom',
+                fontsize=COLUMN_TITLE_SIZE, fontweight='bold')
+
+    column_title(ax_uni_hist, "Ensembles")
+
+    for j, (size, readout, title) in enumerate(TC_COLUMNS, start=1):
+        st = tc_stats[size, readout]
+        ax_tc, ax_sh = axes_tc[:, j]
+        marker = 'o' if readout == 'stream' else None   # in-stream curves exist only at the presented orientations
+        for i in range(N_BINS):
+            m, e = st['norm_mean'][i], st['norm_sem'][i]
+            ax_tc.fill_between(st['x'], m - e, m + e, color=blue_colors[i], alpha=0.3, linewidth=0)
+            ax_tc.plot(st['x'], m, color=blue_colors[i], linewidth=2.0, marker=marker, markersize=3)
+        column_title(ax_tc, title)
+
+        order = np.argsort(st['pref'])   # connect neighbours in preference order
+        ax_sh.plot(st['pref'][order], st['shift_mean'][order],
+                   color='lightblue', linestyle=':', linewidth=2.0, zorder=2)
+        ax_sh.errorbar(st['pref'], st['shift_mean'], yerr=st['shift_sem'], fmt='o', color='navy',
+                       markersize=7, elinewidth=1.5, capsize=3, zorder=3)
+        ax_sh.set_xlabel("Neuron preference (°)", fontsize=18)
+
+    # Shared y-scale within each row of curves, so the columns are directly comparable
+    for row in (0, 1):
+        lims = np.array([axes_tc[row, j].get_ylim() for j in (1, 2)])
+        lo, hi = lims[:, 0].min(), lims[:, 1].max()
+        for j in (1, 2):
+            axes_tc[row, j].set_ylim(lo, hi)
+            if row == 0:
+                axes_tc[row, j].set_yticks([0, 1])
+            else:
+                axes_tc[row, j].locator_params(axis='y', nbins=3)
+    axes_tc[0, 1].set_ylabel("Norm. rate", fontsize=18)
+    axes_tc[1, 1].set_ylabel(r"$\Delta\theta$ (°)", fontsize=18)
+
+    for ax in list(axes_tc[:, 0]) + list(axes_tc[0, 1:]):
+        ax.set_xlabel("Stimulus (°)", fontsize=18)
+    for ax in axes_tc.ravel():
+        ax.set_xlim(-90, 90)
+        ax.set_xticks([-90, 0, 90])
+        ax.grid(False)
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.tick_params(axis='both', labelsize=16)
+    for ax in axes_tc[:, 1:].ravel():
+        ax.spines['left'].set_linewidth(1.8)
+        ax.spines['bottom'].set_linewidth(1.8)
+        ax.tick_params(axis='both', width=1.8, length=5)
+    panel_letters(fig_tc, axes_tc.ravel(), 'abcdef',
+                  x=(-0.04, -0.2, -0.2, -0.04, -0.2, -0.2))   # histograms have no y-axis
+    fig_tc.tight_layout()
+    return fig_tc
+
+
 # Panel letters as in the paper figures of figures/ (_style.panel_letters): "a)", "b)", ... (not
 # bold) italic Times New Roman (Liberation Serif where it is not installed), LETTER_SIZE pt on a figure of
 # the double-column width (183 mm). The figures here are drawn wider, so the size scales with the
@@ -478,6 +574,19 @@ def panel_letters(fig, axes, letters, x=-0.2):
 
 if __name__ == "__main__":
     import json, subprocess, datetime
+    if '--replot' in sys.argv:
+        # Redraw the tuning-curve figure from the saved multi-seed results (no simulation)
+        saved = np.load(os.path.join(RESULTS_DIR, "multi_seed_tuning.npz"))
+        prefs = np.radians(saved['neuron_preferences_deg'])
+        tc_stats = {}
+        for size, readout, _ in TC_COLUMNS:
+            cond_u, cond_b = SIZE_CONDS[size]
+            angles = saved['probe_deg'] if readout == 'steady' else saved['stream_deg']
+            tc_stats[size, readout] = tuning_summary(saved[f'{cond_u}|{readout}'], saved[f'{cond_b}|{readout}'],
+                                                     angles, float(saved['adaptor_deg']), prefs)
+        plot_tuning_figure(tc_stats, float(saved['adaptor_deg']), len(saved['stream_deg']))
+        plt.show()
+        sys.exit(0)
     # Code version this run uses, read at start (the tree can change while it runs)
     GIT_COMMIT = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True,
                                 cwd=REPO_ROOT).stdout.strip()
@@ -599,15 +708,11 @@ if __name__ == "__main__":
     n_steps = biased['y_hist'].shape[1]
 
     # ==========================================================================
-    # Ensemble histograms (seed STIMULUS_SEED's small-adaptor runs) and, across SEEDS, biased-adapted
+    # Ensemble histograms (each ensemble's exact distribution) and, across SEEDS, biased-adapted
     # cRF tuning curves normalized to the uniform-adapted peaks plus tuning shifts, for small
     # adaptors (steady-state) and large adaptors (during adaptation). All
     # orientation axes are relative to the adaptor.
     # ==========================================================================
-    N_BINS = N_RF
-    uni_angles_deg  = np.degrees(uniform['centers'])   # stimulus centers actually shown during each run
-    bias_angles_deg = np.degrees(biased['centers'])
-
     x_axis = np.linspace(-90, 90, 361)   # orientations relative to the adaptor (0.5 deg spacing)
 
     # Offline tuning curves: closed-form fixed point (get_response_offline) with each run's final
@@ -625,9 +730,6 @@ if __name__ == "__main__":
     # seeds' probes and fits.
     fit_deg = (x_axis[:-1] + adaptor_deg) % 180
     seed_runs, seed_frames = multi_seed_tuning(tunings, stim_gen, SEEDS, np.radians(fit_deg))
-    # Small adaptors read at steady state (frozen gains), large adaptors during adaptation
-    TC_COLUMNS = (('small', 'steady', "cRF-only"),
-                  ('large', 'stream', "cRF and Surround"))
     tc_stats = {}
     for size, readout, _ in TC_COLUMNS:
         cond_u, cond_b = SIZE_CONDS[size]
@@ -663,81 +765,7 @@ if __name__ == "__main__":
     print(f"  saved {os.path.join(RESULTS_DIR, 'multi_seed_tuning.npz')} (+ .json)")
 
     print("Plotting ensemble histograms and tuning curves...")
-    # num_angles == N_RF is odd and the adaptor is one of the presented angles, so the relative
-    # angles land exactly on the centers of N_BINS equal bins spanning [-90, 90].
-    uni_angles_rel  = (uni_angles_deg  - adaptor_deg + 90) % 180 - 90
-    bias_angles_rel = (bias_angles_deg - adaptor_deg + 90) % 180 - 90
-    bins_hist = np.linspace(-90, 90, N_BINS + 1)
-    weights_uni  = np.ones_like(uni_angles_rel)  / len(uni_angles_rel)
-    weights_bias = np.ones_like(bias_angles_rel) / len(bias_angles_rel)
-
-    blue_colors = plt.cm.Blues(np.linspace(0.2, 1.0, N_BINS))
-
-    fig_tc, axes_tc = plt.subplots(2, 3, figsize=(13.5, 7.5))
-    ax_uni_hist, ax_bias_hist = axes_tc[:, 0]
-
-    ax_uni_hist.hist(uni_angles_rel, bins=bins_hist, weights=weights_uni, color='black', rwidth=0.9)
-    ax_bias_hist.hist(bias_angles_rel, bins=bins_hist, weights=weights_bias, color='black', rwidth=0.9)
-    # Shared y-scale so the two ensembles' probabilities are directly comparable
-    hist_ymax = max(ax_uni_hist.get_ylim()[1], ax_bias_hist.get_ylim()[1])
-    for ax in (ax_uni_hist, ax_bias_hist):
-        ax.set_ylim(0, hist_ymax)
-        ax.set_yticks([])
-        ax.spines['left'].set_visible(False)
-
-    def column_title(ax, text):
-        '''Bold column title above the panel letter (axes titles hold the letters).'''
-        ax.text(0.5, 1.2, text, transform=ax.transAxes, ha='center', va='bottom',
-                fontsize=20, fontweight='bold')
-
-    column_title(ax_uni_hist, "Ensembles")
-
-    for j, (size, readout, title) in enumerate(TC_COLUMNS, start=1):
-        st = tc_stats[size, readout]
-        ax_tc, ax_sh = axes_tc[:, j]
-        marker = 'o' if readout == 'stream' else None   # in-stream curves exist only at the presented orientations
-        for i in range(N_BINS):
-            m, e = st['norm_mean'][i], st['norm_sem'][i]
-            ax_tc.fill_between(st['x'], m - e, m + e, color=blue_colors[i], alpha=0.3, linewidth=0)
-            ax_tc.plot(st['x'], m, color=blue_colors[i], linewidth=2.0, marker=marker, markersize=3)
-        column_title(ax_tc, title)
-
-        order = np.argsort(st['pref'])   # connect neighbours in preference order
-        ax_sh.plot(st['pref'][order], st['shift_mean'][order],
-                   color='lightblue', linestyle=':', linewidth=2.0, zorder=2)
-        ax_sh.errorbar(st['pref'], st['shift_mean'], yerr=st['shift_sem'], fmt='o', color='navy',
-                       markersize=7, elinewidth=1.5, capsize=3, zorder=3)
-        ax_sh.set_xlabel("Neuron preference (°)", fontsize=18)
-
-    # Shared y-scale within each row of curves, so the columns are directly comparable
-    for row in (0, 1):
-        lims = np.array([axes_tc[row, j].get_ylim() for j in (1, 2)])
-        lo, hi = lims[:, 0].min(), lims[:, 1].max()
-        for j in (1, 2):
-            axes_tc[row, j].set_ylim(lo, hi)
-            if row == 0:
-                axes_tc[row, j].set_yticks([0, 1])
-            else:
-                axes_tc[row, j].locator_params(axis='y', nbins=3)
-    axes_tc[0, 1].set_ylabel("Norm. rate", fontsize=18)
-    axes_tc[1, 1].set_ylabel(r"$\Delta\theta$ (°)", fontsize=18)
-
-    for ax in list(axes_tc[:, 0]) + list(axes_tc[0, 1:]):
-        ax.set_xlabel("Stimulus (°)", fontsize=18)
-    for ax in axes_tc.ravel():
-        ax.set_xlim(-90, 90)
-        ax.set_xticks([-90, 0, 90])
-        ax.grid(False)
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.tick_params(axis='both', labelsize=16)
-    for ax in axes_tc[:, 1:].ravel():
-        ax.spines['left'].set_linewidth(1.8)
-        ax.spines['bottom'].set_linewidth(1.8)
-        ax.tick_params(axis='both', width=1.8, length=5)
-    panel_letters(fig_tc, axes_tc.ravel(), 'abcdef',
-                  x=(-0.04, -0.2, -0.2, -0.04, -0.2, -0.2))   # histograms have no y-axis
-    fig_tc.tight_layout()
+    fig_tc = plot_tuning_figure(tc_stats, adaptor_deg, n_angles)
 
     # ==========================================================================
     # Biased adaptation over time: input covariance | tuning repulsion | 1st- and 2nd-order
