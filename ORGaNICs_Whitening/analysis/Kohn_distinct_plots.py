@@ -55,6 +55,32 @@ N_PROBES = 90
 
 CONDITIONS = ['adapt CRF only', 'adapt CRF and surround']
 COND_LABEL = {'adapt CRF only': 'cRF only', 'adapt CRF and surround': 'cRF + surround'}
+# Adaptor icon in each row's first panel: grating aperture radius as a fraction of the icon (the
+# icon's circle is the visual field), small for the cRF-only adaptor, full for the full-field one.
+ICON_RADIUS = {'adapt CRF only': 0.4, 'adapt CRF and surround': 1.0}
+
+
+def draw_grating_icon(ax, theta, radius, bounds=(0.02, 0.62, 0.3, 0.3), cycles=5, n=241):
+    '''Inset icon at bounds (axes fraction: x0, y0, width, height) of a sinusoidal grating whose
+    bars run at orientation theta (radians from horizontal, counterclockwise), in a circular aperture
+    of the given radius (fraction of the icon) on a mid-gray circular field.'''
+    x, y = np.meshgrid(np.linspace(-1, 1, n), np.linspace(-1, 1, n))
+    # Luminance varies along the direction orthogonal to the bars
+    phase = 2 * np.pi * cycles / 2 * (-x * np.sin(theta) + y * np.cos(theta))
+    img = np.full((n, n, 4), 0.5)
+    r = np.hypot(x, y)
+    inside = r <= radius
+    img[..., :3][inside] = (0.5 + 0.5 * np.sin(phase[inside]))[:, None]
+    img[..., 3] = (r <= 1.0).astype(float)   # transparent outside the field
+    icon = ax.inset_axes(bounds)
+    icon.imshow(img, origin='lower', interpolation='bilinear')
+    icon.add_patch(plt.Circle(((n - 1) / 2, (n - 1) / 2), (n - 1) / 2, fill=False, color='black', lw=1.0))
+    pad = 0.02 * n   # keep the field's outline inside the icon axes
+    icon.set_xlim(-pad, n - 1 + pad)
+    icon.set_ylim(-pad, n - 1 + pad)
+    icon.set_aspect('equal')
+    icon.axis('off')
+    return icon
 
 
 def adapted_gains(dyn, stim_gen, cond, surround_msg_baseline):
@@ -130,7 +156,8 @@ if __name__ == "__main__":
             if row == 0:
                 ax.set_title(label, fontsize=20, fontweight='bold')
             if col == 0:
-                ax.set_ylabel(COND_LABEL[cond], fontsize=20)
+                ax.set_ylabel('Norm. response', fontsize=20)
+                draw_grating_icon(ax, ADAPTOR_THETA, ICON_RADIUS[cond])
             for spine in ax.spines.values():
                 spine.set_edgecolor('black')
                 spine.set_linewidth(2.0)
