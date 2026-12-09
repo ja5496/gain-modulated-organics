@@ -20,13 +20,18 @@ Methodology:
    final gains frozen, probed on a 0.5 deg orientation grid. Tuning shifts compare each cRF
    neuron's preferred orientation (Gaussian fit on the orientation circle) after biased vs.
    uniform adaptation.
+   The tuning-curve figure repeats this over SEEDS (each seed sets the stimulus sequence and the
+   noise) for two adaptor sizes: small (cRF-only gratings) and large (full-field gratings), each
+   probed with stimuli of its own size. Large-adaptor responses are also read in-stream
+   (tuning_curves). Curves and shifts are shown as mean +- SEM across seeds.
 3. 1st- and 2nd-order equalization use the cRF responses actually produced during biased
    adaptation (mean firing rates and covariance), read at each presentation's last timestep like
    the tuning curves, over consecutive STATS_WINDOW-ms windows of the run. The input covariance uses the smallest stimulus set with exactly the ensemble's
    distribution (minimal_ensemble).
 4. Figures: a subset of g_cRF vs time; stimulus covariance vs gain-implied factorizations;
-   ensemble histograms + biased-adapted offline tuning curves; input covariance, tuning repulsion
-   (offline) and 1st/2nd-order equalization vs time.
+   ensemble histograms + biased-adapted tuning curves and tuning shifts (small/large adaptors,
+   steady-state/in-stream, across SEEDS); input covariance, tuning repulsion (offline) and
+   1st/2nd-order equalization vs time.
 '''
 
 import os
@@ -70,6 +75,8 @@ TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covar
 # theta_t raised by 0.625 x the noise offset). None is the noise-free model.
 NOISE = DEFAULT_NOISE
 STIMULUS_SEED = 0               # seeds the random stimulus ensembles (np.random)
+SEEDS = range(10)               # tuning-curve figure: seed s sets the stimulus ensembles (np.random) and the noise
+RESULTS_DIR = os.path.join(REPO_ROOT, "results/adapt_ensembles")
 
 ENSEMBLE_CONTRAST    = 0.8       # contrast of the adaptation ensembles (baseline & adaptor)
 PROBE_CONTRAST       = 0.8
@@ -81,6 +88,7 @@ CONDITION_LABEL = {
     'adapt surround only':    'Surround adapted',
     'adapt CRF and surround': 'cRF + surround adapted',
     'uniform adaptation':     'Uniform adaptation',
+    'uniform adaptation (full field)': 'Uniform adaptation (full field)',
 }
 # Ensemble routing per condition. 'no adaptation' (unbiased, both regions) has zero gains by
 # construction and is never simulated; 'uniform adaptation' is the same unbiased full-field
@@ -91,6 +99,7 @@ ADAPT_LOCATION_FOR_COND = {
     'adapt surround only':    'adapt surround only',
     'adapt CRF and surround': 'adapt CRF and surround',
     'uniform adaptation':     'adapt CRF only', # CHANGED FROM CRF AND SURROUND
+    'uniform adaptation (full field)': 'adapt CRF and surround',
 }
 BIASED_FOR_COND = {
     'no adaptation':          False,
@@ -98,20 +107,27 @@ BIASED_FOR_COND = {
     'adapt surround only':    True,
     'adapt CRF and surround': True,
     'uniform adaptation':     False,
+    'uniform adaptation (full field)': False,
 }
 
 UNIFORM_COND = 'uniform adaptation'   # reference for tuning-curve normalization and repulsion
 BIASED_COND  = 'adapt CRF only'       # biased-ensemble adaptation analyzed in every figure # CHANGED FROM CRF AND SURROUND
 GAIN_TIMECOURSE_COND = BIASED_COND    # condition whose gains are plotted vs time
+# Tuning-curve figure: (uniform reference, biased) conditions per adaptor size. Small adaptors are
+# cRF-only gratings, large ones full-field gratings; probes are routed like each condition's ensemble.
+SIZE_CONDS = {
+    'small': (UNIFORM_COND, BIASED_COND),
+    'large': ('uniform adaptation (full field)', 'adapt CRF and surround'),
+}
 
 SIM_HISTORY = {}   # full history of each adaptation run (y, gains, stream, centers), keyed by condition
 
 
-def run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline=0.0):
+def run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline=0.0, history=None):
     '''
     Adapts to cond's ensemble from a zero initial state and returns the final (g_cRF, g_surround,
     v_cRF, v_surround, mu_cRF, mu_surround, (stream, centers)); the full run is kept in
-    SIM_HISTORY[cond].
+    history[cond] (default: SIM_HISTORY).
 
     'no adaptation' returns zeros without simulating (zero gain feedback is its known steady
     state). For single-region conditions, the region that doesn't get the ensemble only sees the
@@ -131,8 +147,9 @@ def run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline=0.0):
 
     (y_hist, _, _, _, _, g_cRF_hist, g_surround_hist, _, _, _, _, _) = dyn.run_simulation(
         stream, surround_msg_baseline=surround_msg_baseline)
-    SIM_HISTORY[cond] = dict(y_hist=y_hist, g_cRF_hist=g_cRF_hist,
-                              g_surround_hist=g_surround_hist, stream=stream, centers=centers)
+    history = SIM_HISTORY if history is None else history
+    history[cond] = dict(y_hist=y_hist, g_cRF_hist=g_cRF_hist,
+                         g_surround_hist=g_surround_hist, stream=stream, centers=centers)
 
     unpacked = dyn.unpack_state(dyn.last_state)
     g_cRF       = unpacked['g_cRF']
@@ -294,6 +311,88 @@ def fit_gaussian_tuning(curve, angles_deg):
     return params
 
 
+def wrap_deg(theta):
+    '''Orientation difference(s) wrapped to [-90, 90) deg.'''
+    return (np.asarray(theta) + 90) % 180 - 90
+
+
+def offline_tuning_curves(dyn, stim_gen, cond, g_cRF, g_surround, probe_rad):
+    '''cRF firing rates (N_RF, len(probe_rad)) at the closed-form fixed point (get_response_offline)
+    with gains (g_cRF, g_surround) frozen, for PROBE_CONTRAST gratings at each orientation of
+    probe_rad routed like cond's ensemble (so probes are the adaptors' size).'''
+    probes = np.stack([stim_gen.oriented_drive(theta, PROBE_CONTRAST, ADAPT_LOCATION_FOR_COND[cond])
+                       for theta in probe_rad], axis=1)   # (N_TOT, len(probe_rad))
+    M = offline_gain_operator(dyn, g_cRF, g_surround)
+    return get_response_offline(dyn, probes, M)[CRF_SLICE]
+
+
+def multi_seed_tuning(dyn, stim_gen, seeds, probe_rad, noise_cfg=None, surround_msg_baseline=0.0):
+    '''
+    For each seed and each condition of SIZE_CONDS, adapts from zero (run_adaptation_phase) with
+    np.random (the stimulus ensemble) and the noise generator both seeded with seed, and keeps
+    - 'steady': offline cRF tuning curves at probe_rad (offline_tuning_curves, final gains frozen)
+    - 'stream': in-stream cRF tuning curves (tuning_curves: 2nd half of the run, at the
+      num_angles presented orientations), as firing rates
+    - 'n_active': number of gains > 1e-3 in each region that received the ensemble.
+    noise_cfg: configure_noise's return value (None: noise-free), re-seeded per run with the same
+    Fano factor. Only these summaries are kept between runs (each run's history is ~0.5 GB).
+
+    Returns {cond: {'steady': (S, N_RF, n_probes), 'stream': (S, N_RF, num_angles),
+    'n_active': (S,)}}.
+    '''
+    conds = [c for pair in SIZE_CONDS.values() for c in pair]
+    out = {c: dict(steady=[], stream=[], n_active=[]) for c in conds}
+    for seed in seeds:
+        print(f"  seed {seed}")
+        for cond in conds:
+            np.random.seed(seed)
+            if noise_cfg is not None:
+                dyn.set_noise(noise_cfg['kind'], fano=noise_cfg['fano'], bin_ms=noise_cfg['bin_ms'],
+                              seed=seed, loc=noise_cfg['loc'])
+            history = {}
+            g_cRF, g_surround = run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline,
+                                                     history=history)[:2]
+            run = history.pop(cond)
+            rate, _, _ = tuning_curves(run['y_hist'], run['centers'], stim_gen.num_angles)
+            out[cond]['stream'].append(rate[CRF_SLICE])
+            out[cond]['steady'].append(offline_tuning_curves(dyn, stim_gen, cond, g_cRF, g_surround, probe_rad))
+            g = np.concatenate([g_cRF, g_surround]) if ADAPT_LOCATION_FOR_COND[cond] == 'adapt CRF and surround' else g_cRF
+            out[cond]['n_active'].append(int(np.sum(g > 1e-3)))
+            del run, history
+    return {c: {k: np.array(v) for k, v in d.items()} for c, d in out.items()}
+
+
+def tuning_summary(curves_uniform, curves_biased, angles_deg, adaptor_deg, neuron_preferences):
+    '''
+    Across-seed summary of one (size, readout) column. curves_*: (S, N_RF, n_angles) firing rates
+    sampled at angles_deg (absolute, over [0, 180), no repeated endpoint).
+    - norm: each seed's biased curves divided by the same seed's per-neuron uniform-adapted peak
+      (bin_by_preference order of neuron_preferences), mean and SEM (ddof=1) across seeds, on angles relative to the
+      adaptor sorted ascending ('x').
+    - shift: preferred-orientation shift (Gaussian fits, fit_gaussian_tuning) biased - uniform,
+      wrapped to +-90 deg, mean and SEM across seeds; 'pref' is each neuron's uniform-adapted
+      preference relative to the adaptor (circular mean across seeds).
+    '''
+    S = curves_uniform.shape[0]
+    rel = wrap_deg(angles_deg - adaptor_deg)
+    order = np.argsort(rel)
+    norm = np.empty_like(curves_biased)
+    pref_u = np.empty(curves_uniform.shape[:2])
+    pref_b = np.empty_like(pref_u)
+    for s in range(S):
+        bu = bin_by_preference(curves_uniform[s], neuron_preferences)
+        bb = bin_by_preference(curves_biased[s], neuron_preferences)
+        norm[s] = bb / (bu.max(axis=1, keepdims=True) + 1e-12)
+        pref_u[s] = [fit_gaussian_tuning(c, angles_deg)[1] for c in bu]
+        pref_b[s] = [fit_gaussian_tuning(c, angles_deg)[1] for c in bb]
+    shift = wrap_deg(pref_b - pref_u)
+    pref_rel = wrap_deg(np.degrees(np.angle(np.exp(2j * np.radians(pref_u - adaptor_deg)).mean(axis=0))) / 2)
+    sem = lambda a: a.std(axis=0, ddof=1) / np.sqrt(S) if S > 1 else np.zeros(a.shape[1:])
+    return dict(x=rel[order], norm=norm[..., order], norm_mean=norm.mean(axis=0)[:, order],
+                norm_sem=sem(norm)[:, order], pref=pref_rel, shift=shift,
+                shift_mean=shift.mean(axis=0), shift_sem=sem(shift))
+
+
 # Panel letters as in the paper figures of figures/ (_style.panel_letters): "a)", "b)", ... (not
 # bold) italic Times New Roman (Liberation Serif where it is not installed), LETTER_SIZE pt on a figure of
 # the double-column width (183 mm). The figures here are drawn wider, so the size scales with the
@@ -348,8 +447,10 @@ if __name__ == "__main__":
     print(f"  kappa = {kappa:.4f} (cRF response power, "
           f"'{ADAPT_LOCATION_FOR_COND[UNIFORM_COND]}' vs 'adapt CRF only')")
     dyn.calibrate_theta_t(C_zz_uniform=target_cov, uniform_target=True)
+    noise_cfg = None
     if NOISE is not None:
-        configure_noise(dyn, stim_gen, NOISE)
+        noise_cfg = configure_noise(dyn, stim_gen, NOISE)
+        noise_cfg['bin_ms'] = NOISE.get('bin_ms', 1.0)   # for re-seeding per run in multi_seed_tuning
 
     print("Settling the surround's non-adapting normalization signal (no delay)...")
     flat = stim_gen.oriented_drive(0.0, 0.0, 'no adaptation')   # blank screen: the fixed baseline everywhere
@@ -437,10 +538,11 @@ if __name__ == "__main__":
     n_steps = biased['y_hist'].shape[1]
 
     # ==========================================================================
-    # Ensemble histograms and biased-adapted offline cRF tuning curves, each normalized to the
-    # neuron's own uniform-adapted offline peak. All orientation axes are relative to the adaptor.
+    # Ensemble histograms (seed STIMULUS_SEED's small-adaptor runs) and, across SEEDS, biased-adapted
+    # cRF tuning curves normalized to the uniform-adapted peaks plus tuning shifts, for small
+    # adaptors (steady-state) and large adaptors (during adaptation and steady-state). All
+    # orientation axes are relative to the adaptor.
     # ==========================================================================
-    print("Plotting ensemble histograms and tuning curves...")
     N_BINS = N_RF
     uni_angles_deg  = np.degrees(uniform['centers'])   # stimulus centers actually shown during each run
     bias_angles_deg = np.degrees(biased['centers'])
@@ -452,17 +554,53 @@ if __name__ == "__main__":
     # scaled like that condition's ensemble.
     def offline_tuning(cond):
         g_cRF, g_surround = final_gains[cond][:2]
-        probes = np.stack([stim_gen.oriented_drive(theta, PROBE_CONTRAST, ADAPT_LOCATION_FOR_COND[cond])
-                           for theta in np.radians(x_axis + adaptor_deg)], axis=1)   # (N_TOT, len(x_axis))
-        M = offline_gain_operator(dyn, g_cRF, g_surround)
-        return get_response_offline(dyn, probes, M)[CRF_SLICE]   # firing rates, (N_RF, len(x_axis))
+        return offline_tuning_curves(dyn, stim_gen, cond, g_cRF, g_surround, np.radians(x_axis + adaptor_deg))
 
     offline_uniform = offline_tuning(UNIFORM_COND)   # (N_RF, len(x_axis)), cRF neurons in order
     offline_biased  = offline_tuning(BIASED_COND)
-    binned_offline_uniform = bin_by_preference(offline_uniform, tunings.theta)
-    binned_offline_crf     = bin_by_preference(offline_biased, tunings.theta)
-    norm_offline_crf = binned_offline_crf / (np.max(binned_offline_uniform, axis=1, keepdims=True) + 1e-12)
 
+    print(f"Adapting across seeds {list(SEEDS)} (small and large adaptors, uniform and biased)...")
+    # The last x_axis point repeats the first orientation (+-90 deg), so it is left out of the
+    # seeds' probes and fits.
+    fit_deg = (x_axis[:-1] + adaptor_deg) % 180
+    seed_runs = multi_seed_tuning(dyn, stim_gen, SEEDS, np.radians(fit_deg), noise_cfg, surround_msg_baseline)
+    TC_COLUMNS = (('small', 'steady', "Small, steady-state"),
+                  ('large', 'stream', "Large, during adaptation"),
+                  ('large', 'steady', "Large, steady-state"))
+    tc_stats = {}
+    for size, readout, _ in TC_COLUMNS:
+        cond_u, cond_b = SIZE_CONDS[size]
+        angles = fit_deg if readout == 'steady' else stim_deg
+        tc_stats[size, readout] = tuning_summary(seed_runs[cond_u][readout], seed_runs[cond_b][readout],
+                                                 angles, adaptor_deg, tunings.theta)
+        st = tc_stats[size, readout]
+        at = np.argmin(np.abs(st['pref']))   # neuron preferring the adaptor
+        print(f"  {size}, {readout}: adaptor-preferring neuron's normalized peak "
+              f"{st['norm_mean'][at].max():.3f} +- {st['norm_sem'][at].max():.3f}; tuning shifts (deg) "
+              + ", ".join(f"{m:+.2f}+-{e:.2f}" for m, e in
+                          zip(st['shift_mean'][np.argsort(st['pref'])], st['shift_sem'][np.argsort(st['pref'])])))
+    for cond, d in seed_runs.items():
+        print(f"  [{cond}] active gains across seeds: {d['n_active'].mean():.1f} +- {d['n_active'].std(ddof=1) if len(d['n_active']) > 1 else 0:.1f}")
+
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    import json, subprocess, datetime
+    np.savez(os.path.join(RESULTS_DIR, "multi_seed_tuning.npz"),
+             seeds=np.array(list(SEEDS)), probe_deg=fit_deg, stream_deg=stim_deg, adaptor_deg=adaptor_deg,
+             neuron_preferences_deg=np.degrees(tunings.theta),
+             **{f"{cond}|{key}": val for cond, d in seed_runs.items() for key, val in d.items()})
+    with open(os.path.join(RESULTS_DIR, "multi_seed_tuning.json"), "w") as f:
+        json.dump(dict(
+            git_commit=subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                                      cwd=REPO_ROOT).stdout.strip(),
+            date=datetime.datetime.now().isoformat(timespec='seconds'), seeds=list(SEEDS),
+            size_conds=SIZE_CONDS, routing={c: ADAPT_LOCATION_FOR_COND[c] for p in SIZE_CONDS.values() for c in p},
+            dt=DT, adaptation_duration_ms=ADAPTATION_DURATION, stimulus_duration_ms=STIMULUS_DURATION,
+            surround_delay_ms=SURROUND_DELAY, ensemble_contrast=ENSEMBLE_CONTRAST, probe_contrast=PROBE_CONTRAST,
+            tuning_width=TUNING_WIDTH, frame=os.path.basename(FRAME_PATH),
+            target_cov=os.path.basename(TARGET_COV_PATH), noise=NOISE), f, indent=2)
+    print(f"  saved {os.path.join(RESULTS_DIR, 'multi_seed_tuning.npz')} (+ .json)")
+
+    print("Plotting ensemble histograms and tuning curves...")
     # num_angles == N_RF is odd and the adaptor is one of the presented angles, so the relative
     # angles land exactly on the centers of N_BINS equal bins spanning [-90, 90].
     uni_angles_rel  = (uni_angles_deg  - adaptor_deg + 90) % 180 - 90
@@ -473,8 +611,8 @@ if __name__ == "__main__":
 
     blue_colors = plt.cm.Blues(np.linspace(0.2, 1.0, N_BINS))
 
-    fig_tc, axes_tc = plt.subplots(1, 3, figsize=(13, 3.75))
-    ax_uni_hist, ax_bias_hist, ax_tc_offline = axes_tc
+    fig_tc, axes_tc = plt.subplots(2, 4, figsize=(17.5, 7.5))
+    ax_uni_hist, ax_bias_hist = axes_tc[:, 0]
 
     ax_uni_hist.hist(uni_angles_rel, bins=bins_hist, weights=weights_uni, color='black', rwidth=0.9)
     ax_bias_hist.hist(bias_angles_rel, bins=bins_hist, weights=weights_bias, color='black', rwidth=0.9)
@@ -484,26 +622,53 @@ if __name__ == "__main__":
         ax.set_ylim(0, hist_ymax)
         ax.set_yticks([])
         ax.spines['left'].set_visible(False)
+    ax_uni_hist.set_title("Ensembles", fontsize=16)
 
-    for i in range(N_BINS):
-        ax_tc_offline.plot(x_axis, norm_offline_crf[i], color=blue_colors[i], linewidth=2.0)
-    ymin, ymax = ax_tc_offline.get_ylim()
-    ax_tc_offline.set_ylim(ymin - 0.05 * (ymax - ymin), ymax)
-    ax_tc_offline.set_yticks([0, 1])
+    for j, (size, readout, title) in enumerate(TC_COLUMNS, start=1):
+        st = tc_stats[size, readout]
+        ax_tc, ax_sh = axes_tc[:, j]
+        marker = 'o' if readout == 'stream' else None   # in-stream curves exist only at the presented orientations
+        for i in range(N_BINS):
+            m, e = st['norm_mean'][i], st['norm_sem'][i]
+            ax_tc.fill_between(st['x'], m - e, m + e, color=blue_colors[i], alpha=0.3, linewidth=0)
+            ax_tc.plot(st['x'], m, color=blue_colors[i], linewidth=2.0, marker=marker, markersize=3)
+        ax_tc.set_title(title, fontsize=16)
 
-    for ax in axes_tc:
+        order = np.argsort(st['pref'])   # connect neighbours in preference order
+        ax_sh.plot(st['pref'][order], st['shift_mean'][order],
+                   color='lightblue', linestyle=':', linewidth=2.0, zorder=2)
+        ax_sh.errorbar(st['pref'], st['shift_mean'], yerr=st['shift_sem'], fmt='o', color='navy',
+                       markersize=7, elinewidth=1.5, capsize=3, zorder=3)
+        ax_sh.set_xlabel("Neuron preference (°)", fontsize=18)
+
+    # Shared y-scale within each row of curves, so the three columns are directly comparable
+    for row in (0, 1):
+        lims = np.array([axes_tc[row, j].get_ylim() for j in (1, 2, 3)])
+        lo, hi = lims[:, 0].min(), lims[:, 1].max()
+        for j in (1, 2, 3):
+            axes_tc[row, j].set_ylim(lo, hi)
+            if row == 0:
+                axes_tc[row, j].set_yticks([0, 1])
+            else:
+                axes_tc[row, j].locator_params(axis='y', nbins=3)
+    axes_tc[0, 1].set_ylabel("Norm. rate", fontsize=18)
+    axes_tc[1, 1].set_ylabel(r"$\Delta\theta$ (°)", fontsize=18)
+
+    for ax in list(axes_tc[:, 0]) + list(axes_tc[0, 1:]):
+        ax.set_xlabel("Stimulus (°)", fontsize=18)
+    for ax in axes_tc.ravel():
         ax.set_xlim(-90, 90)
         ax.set_xticks([-90, 0, 90])
-        ax.set_xlabel("Stimulus (°)", fontsize=18)
         ax.grid(False)
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
         ax.tick_params(axis='both', labelsize=16)
-
-    ax_tc_offline.spines['left'].set_linewidth(1.8)
-    ax_tc_offline.spines['bottom'].set_linewidth(1.8)
-    ax_tc_offline.tick_params(axis='both', width=1.8, length=5)
-    panel_letters(fig_tc, axes_tc, 'abc', x=(-0.04, -0.04, -0.2))   # histograms have no y-axis
+    for ax in axes_tc[:, 1:].ravel():
+        ax.spines['left'].set_linewidth(1.8)
+        ax.spines['bottom'].set_linewidth(1.8)
+        ax.tick_params(axis='both', width=1.8, length=5)
+    panel_letters(fig_tc, axes_tc.ravel(), 'abcdefgh',
+                  x=(-0.04, -0.2, -0.2, -0.2, -0.04, -0.2, -0.2, -0.2))   # histograms have no y-axis
     fig_tc.tight_layout()
 
     # ==========================================================================
@@ -519,8 +684,7 @@ if __name__ == "__main__":
     # Tuning repulsion from the offline tuning curves: shift of each cRF neuron's preferred
     # orientation (Gaussian fit on the orientation circle) after biased adaptation from its
     # preference after uniform adaptation, wrapped to +-90 deg. The last x_axis point repeats the
-    # first orientation (+-90 deg), so it is left out of the fits.
-    fit_deg = (x_axis[:-1] + adaptor_deg) % 180
+    # first orientation (+-90 deg), so it is left out of the fits (fit_deg).
 
     def offline_preferences_deg(curves):
         return np.array([fit_gaussian_tuning(curve[:-1], fit_deg)[1] for curve in curves])
@@ -579,7 +743,7 @@ if __name__ == "__main__":
         ax.spines['left'].set_linewidth(1.8)
         ax.spines['bottom'].set_linewidth(1.8)
         ax.tick_params(axis='both', labelsize=16, width=1.8, length=5)
-    panel_letters(fig_eq, (ax_cov_in, ax_shift, ax_eq1, ax_eq2), 'defg')
+    panel_letters(fig_eq, (ax_cov_in, ax_shift, ax_eq1, ax_eq2), 'ijkl')
     fig_eq.tight_layout()
 
     plt.show()
