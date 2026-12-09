@@ -442,6 +442,12 @@ def panel_letters(fig, axes, letters, x=-0.2):
 
 
 if __name__ == "__main__":
+    import json, subprocess, datetime
+    # Code version this run uses, read at start (the tree can change while it runs)
+    GIT_COMMIT = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                                cwd=REPO_ROOT).stdout.strip()
+    GIT_DIRTY = bool(subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'],
+                                    capture_output=True, text=True, cwd=REPO_ROOT).stdout.strip())
     np.random.seed(STIMULUS_SEED)
 
     print("Initializing tunings, frame, and dynamics...")
@@ -603,15 +609,13 @@ if __name__ == "__main__":
         print(f"  [{cond}] active gains across seeds: {d['n_active'].mean():.1f} +- {d['n_active'].std(ddof=1) if len(d['n_active']) > 1 else 0:.1f}")
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    import json, subprocess, datetime
     np.savez(os.path.join(RESULTS_DIR, "multi_seed_tuning.npz"),
              seeds=np.array(list(SEEDS)), probe_deg=fit_deg, stream_deg=stim_deg, adaptor_deg=adaptor_deg,
              neuron_preferences_deg=np.degrees(tunings.theta),
              **{f"{cond}|{key}": val for cond, d in seed_runs.items() for key, val in d.items()})
     with open(os.path.join(RESULTS_DIR, "multi_seed_tuning.json"), "w") as f:
         json.dump(dict(
-            git_commit=subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True,
-                                      cwd=REPO_ROOT).stdout.strip(),
+            git_commit=GIT_COMMIT, git_dirty=GIT_DIRTY,
             date=datetime.datetime.now().isoformat(timespec='seconds'), seeds=list(SEEDS),
             size_conds=SIZE_CONDS, routing={c: ADAPT_LOCATION_FOR_COND[c] for p in SIZE_CONDS.values() for c in p},
             dt=DT, adaptation_duration_ms=ADAPTATION_DURATION, stimulus_duration_ms=STIMULUS_DURATION,
