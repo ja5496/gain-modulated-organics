@@ -1,6 +1,6 @@
 '''
-fig_power_law_breakdown_variants.py - four variants of Figure 2 (an exact power law in the effective
-drive after normalization; closed form), one per test-stimulus size and contrast:
+fig_power_law_breakdown_variants.py - four variants of Figure 2 (an exact power law in the firing rates
+floor(y)^2 after normalization; closed form), one per test-stimulus size and contrast:
 
   large test stimulus (covers all 6 RFs; unadapted RFs stay in the normalization pool), c = 80% and 5%
   test stimulus the same size as the adaptor (only adapted RFs in the pool),            c = 80% and 5%

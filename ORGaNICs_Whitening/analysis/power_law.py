@@ -330,6 +330,7 @@ def breakdown_variant(z_cRF, sigma, P, sizes, test):
     large test, 1 for a same-size test).'''
     beta = NORMATIVE_BETA            # B: exponent of the rates
     beta_v = beta / 2                # B' = B / 2: exponent of the drive (membrane potential)
+    assert beta < 0, 'C below assumes B < 0 (the rarest probe is the unadapted one)'
     assert np.all(z_cRF >= 0), "z' < 0 somewhere: the closed form (no rectification) does not hold"
     A0 = float(np.linalg.norm(z_cRF))
     p_min = min(v.min() for v in P.values())
