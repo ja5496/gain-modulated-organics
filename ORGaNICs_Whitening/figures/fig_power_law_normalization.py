@@ -88,7 +88,7 @@ def draw(d):
     R_P = A / np.sqrt(SIGMA ** 2 + A0_SQ_SURROUND * A0 ** 2 + A ** 2)
     ax_a.loglog(p, R_P, color=M_COLORS[0], lw=1.0, label='After, adapt small / probe large')
     ax_a.axvspan(p_min, 0.95, color=COLORS['window'], lw=0, zorder=0)
-    ax_a.set_xlabel('Stimulus probability density $p$ (rad$^{-1}$)')
+    ax_a.set_xlabel('Stimulus probability density $p$')
     ax_a.set_ylabel('Population response magnitude')
     ax_a.text(0.03, 0.03, 'Dotted: ceiling $1/\\sqrt{M}$\nDots: $p_c$; band: probe range', transform=ax_a.transAxes,
               fontsize=5, va='bottom')
