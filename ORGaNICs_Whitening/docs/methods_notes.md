@@ -665,3 +665,57 @@ Verification of the firing-rate closed form (`tests/test_power_law_rates.py`, 27
 - Single run (one noise seed and one stimulus seed); no uncertainty across seeds yet.
 - Runtime 97 s.
 - Gains $\ge 0$ was asserted for every environment.
+
+## Ensemble adaptation: tuning curves across adaptor sizes and seeds (`analysis/adapt_ensembles.py`)
+
+**Protocol.** cRF + 5 surround sets (`V1Dynamics_Surround`, $N_{RF}=13$, $K=182$ per RF), adapted from
+zero for 8.4 s to a uniform or a biased ensemble (13 orientations, 30 ms each, contrast 0.8; the
+biased ensemble shows the adaptor in about 36% of presentations), with a 40 ms surround delay and
+the default Poisson noise in $c$. Two adaptor sizes:
+- *small*: gratings in the cRF only (surround at the flat baseline, surround $g, v, \mu$ zeroed);
+- *large*: full-field gratings (cRF and surround).
+
+**Readouts.**
+- *Steady-state*: the closed-form fixed point with the final gains frozen,
+  $y = z'/\sqrt{\sigma^2 + N z'^2}$ with $z' = (I + W D(g) W^\top)^{-1} z$, firing rate
+  $\lfloor y \rfloor^2$. It is probed at 0.5° steps with gratings of the adaptor's size.
+- *During adaptation*: $\lfloor y \rfloor^2$ at the last timestep of each presentation in the second
+  half of the run, averaged by orientation (13 orientations).
+
+**Normalization and shifts.** Each seed's biased-adapted curves are divided by the same seed's
+per-neuron uniform-adapted peak (same size and readout). Preferred orientations come from a
+least-squares Gaussian fit on the orientation circle. $\Delta\theta$ = biased − uniform preference,
+wrapped to ±90°.
+
+**Seeds.** Seeds 0–9; seed $s$ sets both the stimulus sequence (`np.random`) and the noise generator,
+for every condition, so small and large runs share orientation sequences. Mean ± SEM (ddof = 1)
+across the 10 seeds. Raw curves, final gains and $z'$ checks are in
+`results/adapt_ensembles/multi_seed_tuning.npz`, with parameters, commit and date in the `.json`.
+
+**Results** (commit e6ea43b, 2026-12-09; mean ± SEM, n = 10 seeds):
+
+| Column | Adaptor-preferring neuron at the adaptor (norm.) | Flank peaks, \|pref\| > 20° (norm.) | Repulsion index, 5° < \|pref\| < 50° | Mean \|Δθ\| |
+|---|---|---|---|---|
+| Small, steady-state | 0.911 ± 0.006 | 1.097 ± 0.003 | +1.40 ± 0.03° | 1.04 ± 0.02° |
+| Large, during adaptation | 0.886 ± 0.012 | 1.093 ± 0.010 | +1.18 ± 0.14° | 1.02 ± 0.06° |
+| Large, steady-state | 0.994 ± 0.009 | 1.035 ± 0.005 | −0.62 ± 0.05° | 1.37 ± 0.02° |
+
+The repulsion index is the mean of sign(pref) · Δθ; positive means shifts away from the adaptor.
+Active gains (> 1e-3), mean ± SD across seeds:
+- small: 174.1 ± 1.4 (uniform) and 171.0 ± 0.9 (biased), of 182 cRF gains;
+- large: 222.3 ± 2.6 and 221.7 ± 6.1, of 364 cRF + surround gains.
+
+**Verification.**
+- `tuning_summary` was reimplemented independently and agreed to 5e-11 (curves) and 1.2e-4°
+  (fits).
+- Offline curves at $g = 0$ equal the closed form to 1e-15, and probe routing matches each
+  ensemble.
+- Seeding is reproducible: identical seeds give bit-identical runs.
+- $g \ge 0$ holds throughout.
+- $z' > 0$ for every probe, seed and condition in the full run (minimum $z'$ = 2e-4).
+- `tests/test_adapt_ensembles.py` checks that the unstimulated region's $g, v, \mu$ are zeroed for every
+  single-region condition. Before the fix, the uniform small reference kept its surround gains
+  (this changed the adaptor-preferring neuron's value from 0.891 to 0.911; shifts were unchanged
+  within 0.01°).
+
+Skipped: covariance matching $(c-\mu)^2 \approx \theta_t$ and Jacobian stability (no dynamics changed).
