@@ -1,6 +1,8 @@
 '''
 fig_power_law_breakdown.py - Figure 2 of the power-law-breakdown section: an exact power law in the
-effective drive, A = C p^beta, after normalization (closed form, docs/power_law_normalization.md).
+firing rates, after normalization (closed form, docs/power_law_normalization.md). Adaptation scales
+the drive (membrane potential) to A = C p^(B/2), so the rates floor(y)^2 follow p^B before
+normalization; R is the magnitude ||floor(y)^2|| of the cRF steady-state rates in every panel.
 The test stimulus is large (covers all 6 receptive fields); "% adapted" is the fraction of the
 principal neurons in the normalization pool that saw the adaptor.
 

@@ -14,11 +14,13 @@ Figure 1 (figures/fig_power_law_circuit.py): the power law produced by adaptatio
   c  firing-rate homeostasis (floor(y)^2 equalized at theta = RATE_HOMEOSTASIS_THETA m0, W_yv = I):
      converged state of the averaged gain dynamics, solved by power_law_equalization.py (single RF,
      contrast 0.8, noise-free); magnitude ||floor(y)^2||
-Figure 2 (figures/fig_power_law_breakdown.py): an exact power law in the effective drive,
-  A = C p^NORMATIVE_BETA (rarest probe unadapted), passed through normalization, closed form
-  (docs/power_law_normalization.md). The large test stimulus covers N_SETS RFs; the adaptor covers
-  k of them, so a fraction k / N_SETS of the principal neurons in the normalization pool is adapted
-  ("% adapted"): R = A / sqrt(sigma^2 + (N_SETS - k) A0^2 + k A^2), A0 the unadapted drive.
+Figure 2 (figures/fig_power_law_breakdown.py): an exact power law in the firing rates, passed through
+  normalization, closed form (docs/power_law_normalization.md). Adaptation scales the effective drive
+  (membrane potential) to A = C p^(B/2), B = NORMATIVE_BETA (rarest probe unadapted), so the rates
+  floor(y)^2 follow p^B before normalization. The large test stimulus covers N_SETS RFs; the adaptor
+  covers k of them, so a fraction k / N_SETS of the principal neurons in the normalization pool is
+  adapted ("% adapted"). Steady state: y = z' / sqrt(sigma^2 + (N_SETS - k) A0^2 + k A^2), A0 the
+  unadapted drive magnitude; every plot and metric uses R = ||floor(y)^2|| of the cRF rates.
   Row 1: k / N_SETS = ADAPTED_SHARES at PROBE_CONTRAST. Row 2: largest adaptor (k = N_SETS) at
   CONTRAST_SERIES (adaptation and test at the same contrast). Saved to results/power_law/breakdown.npz.
 
@@ -92,7 +94,8 @@ ENVIRONMENTS = {'A': (30.0, 6.0), 'B': (90.0, 3.0), 'C': (150.0, 1.5),
 ENVIRONMENTS_ABC = {k: ENVIRONMENTS[k] for k in 'ABC'}
 PAIRS = list(itertools.combinations(ENVIRONMENTS, 2))   # environment pairs (X, Y) of the power-law test
 RATE_HOMEOSTASIS_THETA = 0.3   # firing-rate homeostasis target, theta / m0 (m0: unadapted mean rate, uniform env)
-NORMATIVE_BETA = -0.25         # exponent B of the power law imposed on the effective drive (Figure 2)
+NORMATIVE_BETA = -0.25         # Figure 2: exponent B of the power law in the firing rates floor(y)^2 before
+                               # normalization; the drive (membrane potential) carries B / 2
 ADAPTED_SHARES = (0.2, 0.4, 0.6, 0.8, 1.0)    # Figure 2 row 1: fraction k / N_SETS of the pool's principal
                                               # neurons (RFs covered by the large test) that were adapted
 SCATTER_SHARES = (0.2, 0.6, 1.0)              # low / medium / high (row 1, scatter panel)
@@ -305,34 +308,59 @@ def rate_homeostasis():
     return R, dict(m0=m0, theta=RATE_HOMEOSTASIS_THETA * m0, worst_kkt_residual=worst_kkt, pinned_gains=pinned)
 
 
-def breakdown_variant(A0, sigma, P, sizes, test):
+def steady_state_rates(z_cRF, A, pool):
+    '''Steady-state cRF firing rates floor(y)^2 (Eq. y_steady with W_yy = I and an all-ones N) when
+    adaptation scales the cRF drive z_cRF (>= 0, magnitude A0 = ||z_cRF||) to magnitude A:
+    z' = (A / A0) z_cRF, y = z' / sqrt(sigma^2 + sum of z'^2 over the pool) and rates floor(y)^2.
+    pool(A) is that denominator, sigma^2 + sum_j z'_j^2 over every set of the pool. A is a scalar or
+    an array; returns the rates with the neuron axis first, shape (N_RF,) + shape(A).'''
+    A = np.asarray(A, dtype=float)
+    z_prime = np.multiply.outer(z_cRF, A / np.linalg.norm(z_cRF))      # Eq. z_prime: adapted drive
+    y = z_prime / np.sqrt(pool(A))                                    # Eq. y_steady: normalized
+    return np.maximum(y, 0) ** 2                                      # firing rates floor(y)^2
+
+
+def breakdown_variant(z_cRF, sigma, P, sizes, test):
     '''Figure 2 for adaptor sizes k (in RFs, k <= N_SETS) and a test stimulus that is 'large' (covers
-    all N_SETS RFs: R = A / sqrt(sigma^2 + (N_SETS - k) A0^2 + k A^2)) or the 'same' size as the
-    adaptor (R = A / sqrt(sigma^2 + k A^2)). A = C p^beta with C set so the rarest probe is unadapted.
-    shares: fraction of the principal neurons in the pool that were adapted (k / N_SETS for a large
-    test, 1 for a same-size test).'''
-    beta = NORMATIVE_BETA
+    all N_SETS RFs: pool sigma^2 + (N_SETS - k) A0^2 + k A^2) or the 'same' size as the adaptor (pool
+    sigma^2 + k A^2), in firing rates. Adaptation scales the drive of the adapted RFs (membrane
+    potential) to A = C p^(B/2), so the rates floor(y)^2 follow p^B before normalization; C is set
+    so the rarest probe is unadapted. R is the magnitude ||floor(y)^2|| of the cRF steady-state
+    rates. shares: fraction of the principal neurons in the pool that were adapted (k / N_SETS for a
+    large test, 1 for a same-size test).'''
+    beta = NORMATIVE_BETA            # B: exponent of the rates
+    beta_v = beta / 2                # B' = B / 2: exponent of the drive (membrane potential)
+    assert np.all(z_cRF >= 0), "z' < 0 somewhere: the closed form (no rectification) does not hold"
+    A0 = float(np.linalg.norm(z_cRF))
     p_min = min(v.min() for v in P.values())
     p_max = max(v.max() for v in P.values())
-    C = A0 * p_min ** abs(beta)
+    C = A0 * p_min ** abs(beta_v)
     assert test in VARIANT_TESTS
 
-    def normalized(A, k):
+    def R(A, k):
+        '''||floor(y)^2|| of the cRF at adapted drive magnitude A, k adapted RFs.'''
         assert 0 < k <= N_SETS
         unadapted = (N_SETS - k) * A0 ** 2 if test == 'large' else 0.0
-        return A / np.sqrt(sigma ** 2 + unadapted + k * A ** 2)
+        return np.linalg.norm(steady_state_rates(z_cRF, A, lambda a: sigma ** 2 + unadapted + k * a ** 2), axis=0)
+
+    def R_no_norm(A):
+        '''||floor(z')^2|| of the cRF: the rates without normalization.'''
+        return np.linalg.norm(steady_state_rates(z_cRF, A, lambda a: np.ones_like(a)), axis=0)
 
     shares = np.array([k / N_SETS if test == 'large' else 1.0 for k in sizes])
     p = np.logspace(np.log10(p_min), np.log10(p_max), 300)
-    curves = np.array([normalized(C * p ** beta, k) / normalized(C * p_max ** beta, k) for k in sizes])
-    x, _ = pooled_log_ratios(P, {e: C * P[e] ** beta for e in P})
-    y = np.array([pooled_log_ratios(P, {e: normalized(C * P[e] ** beta, k) for e in P})[1] for k in sizes])
+    curves = np.array([R(C * p ** beta_v, k) / R(C * p_max ** beta_v, k) for k in sizes])
+    no_norm = R_no_norm(C * p ** beta_v) / R_no_norm(C * p_max ** beta_v)
+    assert np.allclose(no_norm, (p / p_max) ** beta, rtol=1e-12), 'rates before normalization must follow p^B'
+    x, y_pre = pooled_log_ratios(P, {e: R_no_norm(C * P[e] ** beta_v) for e in P})
+    assert np.allclose(y_pre, beta * x, atol=1e-12), 'rates before normalization must follow p^B'
+    y = np.array([pooled_log_ratios(P, {e: R(C * P[e] ** beta_v, k) for e in P})[1] for k in sizes])
     summary = []
     for k, ys in zip(sizes, y):
         f = power_law_fits(x, ys)
         summary.append((k, f['beta'] / beta, f['r2']))
-    return dict(p=p, no_norm=(p / p_max) ** beta, curves=curves, x=x, y=y, sizes=np.array(sizes), shares=shares,
-                summary=np.array(summary), C=C, A0=A0, beta=beta)
+    return dict(p=p, no_norm=no_norm, curves=curves, x=x, y=y, sizes=np.array(sizes), shares=shares,
+                summary=np.array(summary), C=C, A0=A0, beta=beta, beta_membrane=beta_v)
 
 
 def closed_form_breakdown():
@@ -344,18 +372,19 @@ def closed_form_breakdown():
     sigma = dyn.sigma
     P = environment_densities(np.linspace(0, np.pi, PROBE_RES, endpoint=False))
 
-    def A0(c):   # unadapted cRF drive magnitude at contrast c
-        return float(np.linalg.norm(stim_gen.oriented_drive(0.0, c, 'adapt CRF only')[:N_RF]))
+    def drive(c):   # unadapted cRF drive at contrast c (magnitude A0)
+        return stim_gen.oriented_drive(0.0, c, 'adapt CRF only')[:N_RF]
     sizes = [share * N_SETS for share in ADAPTED_SHARES]
     commit, dirty = git_info()
     record = dict(date=datetime.datetime.now().isoformat(timespec='seconds'), git_commit=commit, git_dirty=dirty,
-                  sigma=sigma, beta=NORMATIVE_BETA, n_sets=N_SETS, test='large (all N_SETS RFs) unless stated',
+                  sigma=sigma, beta=NORMATIVE_BETA, beta_membrane=NORMATIVE_BETA / 2, n_sets=N_SETS,
+                  measure='||floor(y)^2|| of the cRF steady-state rates (closed form); drive A = C p^(B/2)', test='large (all N_SETS RFs) unless stated',
                   percent_adapted='fraction k / N_SETS of the principal neurons in the normalization pool that were adapted',
                   summary_columns=['x (adaptor RFs or contrast)', 'beta_after/beta_before (all points)', 'R2 (all points)'])
 
     # Figure 2, row 1: adaptor size at PROBE_CONTRAST; row 2: largest adaptor at each contrast
-    row1 = breakdown_variant(A0(PROBE_CONTRAST), sigma, P, sizes, 'large')
-    row2 = [breakdown_variant(A0(c), sigma, P, [N_SETS], 'large') for c in CONTRAST_SERIES]
+    row1 = breakdown_variant(drive(PROBE_CONTRAST), sigma, P, sizes, 'large')
+    row2 = [breakdown_variant(drive(c), sigma, P, [N_SETS], 'large') for c in CONTRAST_SERIES]
     i80 = CONTRAST_SERIES.index(PROBE_CONTRAST)
     err = max(np.max(np.abs(row2[i80]['curves'][0] - row1['curves'][-1])), np.max(np.abs(row2[i80]['y'][0] - row1['y'][-1])))
     assert err < 1e-12, 'row 2 at PROBE_CONTRAST must equal row 1 at 100% adapted'
@@ -384,7 +413,7 @@ def closed_form_breakdown():
     for test in VARIANT_TESTS:
         for c in VARIANT_CONTRASTS:
             key = f'{test}_c{round(100 * c):02d}'
-            v = breakdown_variant(A0(c), sigma, P, sizes, test)
+            v = breakdown_variant(drive(c), sigma, P, sizes, test)
             var.update({f'{key}__{k}': val for k, val in v.items()})
             var_summary[key] = [dict(adaptor_RFs=float(k), percent_adapted=float(sh), beta_ratio=float(br), r2=float(r2))
                                 for (k, br, r2), sh in zip(v['summary'], v['shares'])]
