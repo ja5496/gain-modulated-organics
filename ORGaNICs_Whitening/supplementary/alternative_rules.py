@@ -382,8 +382,8 @@ def plot():
         ax_t.legend(loc='upper right', fontsize=7, handlelength=1.0, bbox_to_anchor=(1.05, 1.0))
 
         if j == 0:
-            ax_c.set_ylabel('Norm. mean rate')
-            ax_t.set_ylabel('Norm. firing rate')
+            ax_c.set_ylabel('Norm. response')
+            ax_t.set_ylabel('Norm. response')
 
     # shared y ranges across columns
     for row in (0, 1):

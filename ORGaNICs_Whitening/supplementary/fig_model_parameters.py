@@ -207,8 +207,8 @@ def main():
     ax_c.set_xticklabels(['0', '90', f'{180 - step:.0f}'])
     ax_c.set_yticks([0, 90, 180 - step])
     ax_c.set_yticklabels(['0', '90', f'{180 - step:.0f}'])
-    ax_c.set_xlabel('Pref. orient. (deg)')
-    ax_c.set_ylabel('Pref. orient. (deg)')
+    ax_c.set_xlabel('Neuron preference (°)')
+    ax_c.set_ylabel('Neuron\npreference (°)')
     for s in ax_c.spines.values():
         s.set_visible(True)
         s.set_linewidth(0.6)
@@ -240,14 +240,15 @@ def main():
     colorbar(fig, im, ax_f, ticks=[-1, 0, 1])
 
     # g: one RF's frame W_yv (13 x 182)
-    ax_g = fig.add_subplot(outer[2])
+    # inset from the left so the two-line y label and panel letter stay inside the figure
+    ax_g = fig.add_subplot(outer[2].subgridspec(1, 2, width_ratios=[0.035, 1], wspace=0)[1])
     im = ax_g.imshow(W, cmap=DIVERGING, vmin=-1, vmax=1, aspect='auto', interpolation='nearest',
                      extent=[0.5, frame.K + 0.5, 180 - step / 2, -step / 2])
     ax_g.set_yticks([0, 90, 180 - step])
     ax_g.set_yticklabels(['0', '90', f'{180 - step:.0f}'])
     ax_g.set_xticks([1, 50, 100, 150, frame.K])
     ax_g.set_xlabel('Gain-modulated interneuron $v_k$ (one RF set)')
-    ax_g.set_ylabel('Pref. orient. (deg)')
+    ax_g.set_ylabel('Neuron\npreference (°)')
     for s in ax_g.spines.values():
         s.set_visible(True)
         s.set_linewidth(0.6)

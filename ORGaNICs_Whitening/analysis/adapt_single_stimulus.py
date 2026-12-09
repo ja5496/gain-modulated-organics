@@ -345,7 +345,7 @@ if __name__ == "__main__":
     ax_vm.axhline(0, color='grey', linestyle='--', linewidth=1.0, zorder=0)   # rest (y = 0 at zero input)
     ax_vm.set_ylabel("Norm. potential", fontsize=20)
     ax_vm.legend(fontsize=10, frameon=False)
-    ax_rate.set_ylabel("Norm. rate", fontsize=20)
+    ax_rate.set_ylabel("Norm. response", fontsize=20)
     ax_rate.set_ylim(bottom=0)
     fig_vm.tight_layout()
 

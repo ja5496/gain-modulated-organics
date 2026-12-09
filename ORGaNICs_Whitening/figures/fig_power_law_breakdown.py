@@ -64,7 +64,7 @@ def draw_row(ax_a, ax_b, ax_c, p, no_norm, curves, x, y, beta, labels, colors, s
     ax_a.yaxis.set_major_locator(FixedLocator([1, 2, 4, 8]))
     ax_a.yaxis.set_minor_locator(NullLocator())
     ax_a.yaxis.set_major_formatter(ScalarFormatter())
-    ax_a.set_xlabel('Stimulus probability\ndensity $p$')
+    ax_a.set_xlabel('Stimulus probability $p$')
     ax_a.set_ylabel(r'$R(p)\,/\,R(p_\max)$')
 
     # b: power-law test

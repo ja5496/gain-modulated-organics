@@ -88,7 +88,7 @@ def draw(d):
     R_P = A / np.sqrt(SIGMA ** 2 + A0_SQ_SURROUND * A0 ** 2 + A ** 2)
     ax_a.loglog(p, R_P, color=M_COLORS[0], lw=1.0, label='After, adapt small / probe large')
     ax_a.axvspan(p_min, 0.95, color=COLORS['window'], lw=0, zorder=0)
-    ax_a.set_xlabel('Stimulus probability density $p$')
+    ax_a.set_xlabel('Stimulus probability $p$')
     ax_a.set_ylabel('Population response magnitude')
     ax_a.text(0.03, 0.03, 'Dotted: ceiling $1/\\sqrt{M}$\nDots: $p_c$; band: probe range', transform=ax_a.transAxes,
               fontsize=5, va='bottom')
@@ -129,7 +129,7 @@ def draw(d):
         r = t[t[:, 0] == M]
         ax_f.semilogx(r[:, 1], r[:, 2], 'o-', ms=2.5, color=M_COLORS[M], lw=1.0, label=lab)
     ax_f.axhline(0, color=COLORS['reference'], lw=0.4)
-    ax_f.set_xlabel('Stimulus contrast')
+    ax_f.set_xlabel('Contrast')
     ax_f.set_ylabel(r'Bent range at the rare end, $\log_{10}(p_c/p_\min)$')
     ax_f.text(0.03, 0.97, 'Band: probe probability span', transform=ax_f.transAxes, va='top', fontsize=5)
     ax_f.legend(loc='upper left', bbox_to_anchor=(0.0, 0.9), fontsize=5)

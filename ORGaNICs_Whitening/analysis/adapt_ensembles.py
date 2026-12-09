@@ -522,7 +522,7 @@ def plot_tuning_figure(tc_stats, adaptor_deg, n_angles):
                 axes_tc[row, j].set_yticks([0, 1])
             else:
                 axes_tc[row, j].locator_params(axis='y', nbins=3)
-    axes_tc[0, 1].set_ylabel("Norm. rate", fontsize=18)
+    axes_tc[0, 1].set_ylabel("Norm. response", fontsize=18)
     axes_tc[1, 1].set_ylabel(r"$\Delta\theta$ (°)", fontsize=18)
 
     for ax in list(axes_tc[:, 0]) + list(axes_tc[0, 1:]):
@@ -816,7 +816,7 @@ if __name__ == "__main__":
     ax_shift.set_xticks([-90, 0, 90])
     ax_shift.locator_params(axis='y', nbins=3)
     ax_shift.set_xlabel("Neuron preference (°)", fontsize=18)
-    ax_shift.set_ylabel(r"$\Delta\theta$", fontsize=18)
+    ax_shift.set_ylabel(r"$\Delta\theta$ (°)", fontsize=18)
     ax_shift.set_title("Tuning repulsion", fontsize=16)
 
     for ax, values, ylabel, title in (

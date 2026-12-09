@@ -64,8 +64,8 @@ METRICS = ['response_gain', 'c50_ratio', 'facilitation', 'shift_cRF', 'shift_sur
 METRIC_LABEL = {'response_gain': 'cRF adapted:\nrate at $c = 1$',
                 'c50_ratio': 'cRF + surround:\n$c_{50}$ ratio',
                 'facilitation': 'Surround adapted:\nrate at $c = 1$',
-                'shift_cRF': 'cRF adapted:\nflank shift (deg)',
-                'shift_surround': 'Surround adapted:\nflank shift (deg)'}
+                'shift_cRF': 'cRF adapted:\nflank shift (°)',
+                'shift_surround': 'Surround adapted:\nflank shift (°)'}
 
 RESULTS = os.path.join(HERE, 'results', 'noise_sweep.npz')
 FIG_BASE = os.path.join(HERE, 'figures', 'fig_noise_sweep')

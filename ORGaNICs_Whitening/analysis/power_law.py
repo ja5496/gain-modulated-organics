@@ -220,18 +220,17 @@ def Dario_fig3(dyn, stim_gen):
         var_curves[label] = np.array(vars_)
 
     fig3, (ax_mu, ax_var) = plt.subplots(1, 2, figsize=(12, 5))
-    log_c = np.log10(probe_contrasts)
     fs3  = 18
 
     for label, color, *_ in conditions:
-        ax_mu.plot(log_c, mu_curves[label],  color=color, lw=2, label=label)
-        ax_var.plot(log_c, var_curves[label], color=color, lw=2, label=label)
+        ax_mu.semilogx(probe_contrasts, mu_curves[label],  color=color, lw=2, label=label)
+        ax_var.semilogx(probe_contrasts, var_curves[label], color=color, lw=2, label=label)
 
     delta_mu  = np.nanmean(mu_curves['High'])  - np.nanmean(mu_curves['Low'])
     delta_var = np.nanmean(var_curves['High']) - np.nanmean(var_curves['Low'])
 
     for ax, ylabel, delta in [(ax_mu, r'$\mu$', delta_mu), (ax_var, r'$\sigma^2$', delta_var)]:
-        ax.set_xlabel(r'$\log_{10}(\mathrm{contrast})$', fontsize=fs3, fontweight='bold')
+        ax.set_xlabel('Contrast', fontsize=fs3, fontweight='bold')
         ax.set_ylabel(ylabel, fontsize=fs3 + 6, fontweight='bold')
         ax.legend(fontsize=12, loc='upper left')
         ax.text(0.97, 0.97, fr'$\Delta={delta:+.3f}$', transform=ax.transAxes,
