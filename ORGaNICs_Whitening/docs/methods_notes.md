@@ -575,23 +575,34 @@ A–C are the original Fig. 4 environments and remain the set used by the analyt
 - Single receptive field, contrast 0.8 for adaptation and probes, noise-free.
 - This differs from (b) in protocol and convergence state.
 
-### Figure 2 (exact power law in the effective drive, after normalization)
+### Figure 2 (exact power law in the firing rates, after normalization)
 
 Closed form, no simulation (`closed_form_breakdown` in `analysis/power_law.py`, saved to
-`results/power_law/breakdown.npz`).
+`results/power_law/breakdown.npz`). Every panel and metric uses firing rates $\lfloor y\rfloor^2$
+(since December 2026; before that, the membrane-potential magnitude $\|y\|$).
 
-- **Drive:** $A = Cp^B$ with $B = -0.25$ (the exponent is called $B$ in the figures; $-0.31$ until
-  December 2026), and $C$ set so that the rarest probe is unadapted.
+- **Drive (membrane potential):** adaptation scales the cRF drive $z_\text{cRF}$ (shape fixed) to
+  magnitude $A = Cp^{B/2}$, with $B = -0.25$, so that the rates follow $p^B$ before normalization.
+  $C = A_0\,p_\text{min}^{|B|/2}$ makes the rarest probe unadapted ($C = 0.140$ at $c = 0.8$).
 - **Normalization:** the large test stimulus covers 6 receptive-field sets, and the adaptor covers
   $k$ of them. "% adapted" is the fraction $k/6$ of the principal neurons in the normalization pool
   that were exposed to the adaptor.
+- **Steady-state rates** (Eq. y_steady with $W_{yy} = I$, all-ones $N$, $z' \ge 0$):
 
 $$
-R = \frac{A}{\sqrt{\sigma^2 + (6-k)A_0^2 + kA^2}},
+z'_\text{cRF} = \frac{A}{A_0}\,z_\text{cRF},\qquad
+\boldsymbol{y}_\text{cRF} = \frac{z'_\text{cRF}}{\sqrt{\sigma^2 + (6-k)A_0^2 + kA^2}},\qquad
+R = \big\|\lfloor \boldsymbol{y}_\text{cRF}\rfloor^2\big\| = \frac{\|z_\text{cRF}^2\|}{A_0^2}\,\frac{A^2}{\sigma^2 + (6-k)A_0^2 + kA^2},
 $$
 
-with $A_0$ the unadapted drive magnitude ($A_0 = 0.408\,c$; 0.327 at $c = 0.8$) and $\sigma = 0.15$.
-The derivation is in `docs/power_law_normalization.md`.
+with $A_0 = \|z_\text{cRF}\|$ the unadapted drive magnitude ($A_0 = 0.408\,c$; 0.327 at $c = 0.8$)
+and $\sigma = 0.15$. The prefactor cancels in every ratio, so $R \propto \|y\|^2$ and all log ratios
+are twice the membrane-potential ones at exponent $B/2$. The local exponent is
+$\beta_\text{eff}(p) = B/[1 + (p_c/p)^{|B|}]$ with $p_c = (C\sqrt{k}/\sigma_\text{eff})^{2/|B|}$,
+$\sigma_\text{eff}^2 = \sigma^2 + (6-k)A_0^2$. The derivation of the membrane-potential form is in
+`docs/power_law_normalization.md`.
+- **Fits:** no-intercept fits of $\log_{10}R_X/R_Y$ against $\log_{10}p_X/p_Y$ (195 points);
+  $B_\text{after}/B_\text{before}$ is the fitted exponent divided by $B$.
 
 - **Row 1:** 20, 40, 60, 80 and 100% adapted ($k$ = 1.2 to 6), at $c = 0.8$.
 - **Row 2:** 100% adapted, at $c$ = 5, 10, 20, 40 and 80%, with adaptation and test at the same contrast.
@@ -608,19 +619,48 @@ normalization denominator including $\sigma^2$. That gave labels of 20–95% for
 | covariance homeostasis | −0.147 | 0.833 | −0.171 | 0.593 |
 | firing-rate homeostasis | −0.227 | 0.903 | −0.302 | 0.877 |
 
-Figure 2, row 1 ($c = 0.8$, $B = -0.25$):
+Figure 2, row 1 ($c = 0.8$, $B = -0.25$ in the rates), firing rates; in parentheses the previous
+membrane-potential version ($B = -0.25$ imposed on $\|y\|$):
 
 | % adapted ($k/6$) | 20% | 40% | 60% | 80% | 100% |
 |---|---|---|---|---|---|
-| $B_\text{after}/B_\text{before}$ | 0.957 | 0.899 | 0.813 | 0.661 | 0.228 |
-| $R^2$ | 1.000 | 0.997 | 0.992 | 0.978 | 0.909 |
+| $B_\text{after}/B_\text{before}$ | 0.913 (0.957) | 0.803 (0.899) | 0.655 (0.813) | 0.443 (0.661) | 0.091 (0.228) |
+| $R^2$ | 1.000 (1.000) | 0.998 (0.997) | 0.993 (0.992) | 0.984 (0.978) | 0.961 (0.909) |
 
 Figure 2, row 2 (100% adapted):
 
 | contrast | 5% | 10% | 20% | 40% | 80% |
 |---|---|---|---|---|---|
-| $B_\text{after}/B_\text{before}$ | 0.979 | 0.925 | 0.776 | 0.506 | 0.228 |
-| $R^2$ | 1.000 | 0.999 | 0.989 | 0.958 | 0.909 |
+| $B_\text{after}/B_\text{before}$ | 0.957 (0.979) | 0.851 (0.925) | 0.598 (0.776) | 0.280 (0.506) | 0.091 (0.228) |
+| $R^2$ | 1.000 (1.000) | 0.999 (0.999) | 0.991 (0.989) | 0.975 (0.958) | 0.961 (0.909) |
+
+In rates, less of the power law survives normalization, but the fit is tighter. With the drive
+exponent halved, $C$ is larger, so more of the probe range is in the saturating part of the
+normalization; and the bend $(p_c/p)^{|B|}$ is gentler than the membrane-potential form's
+$(p_c'/p)^{2|B|}$.
+
+Figure 2 variants (firing rates), $B_\text{after}/B_\text{before}$ / $R^2$ for adaptor sizes of
+1.2, 2.4, 3.6, 4.8 and 6 RFs:
+
+| test | contrast | 1.2 | 2.4 | 3.6 | 4.8 | 6 |
+|---|---|---|---|---|---|---|
+| large | 80% | 0.913 / 1.000 | 0.803 / 0.998 | 0.655 / 0.993 | 0.443 / 0.984 | 0.091 / 0.961 |
+| large | 5% | 0.992 / 1.000 | 0.983 / 1.000 | 0.975 / 1.000 | 0.966 / 1.000 | 0.957 / 1.000 |
+| same size | 80% | 0.326 / 0.977 | 0.198 / 0.969 | 0.142 / 0.965 | 0.111 / 0.963 | 0.091 / 0.961 |
+| same size | 5% | 0.991 / 1.000 | 0.982 / 1.000 | 0.974 / 1.000 | 0.966 / 1.000 | 0.957 / 1.000 |
+
+Verification of the firing-rate closed form (`tests/test_power_law_rates.py`, 27 tests, all pass):
+- The closed-form cRF rates equal the model's offline fixed point (`response_tools.get_response_offline`,
+  gains zero, drive of the $k$ adapted sets scaled) to $10^{-12}$ for $k = 1, \dots, 6$, large and
+  same-size tests, $c$ = 0.05 and 0.8, at $A/A_0$ = 1, 0.5 and 0.1.
+- Validity: the normalization pool is all ones and the drive is strictly positive at every contrast
+  used, so $z' \ge 0$ and nothing is rectified.
+- $\|\lfloor y\rfloor^2\| = (\|z^2\|/\|z\|^2)\,\|y\|^2$ to $10^{-12}$, i.e. the rate log ratios are twice
+  the membrane-potential ones.
+- Before normalization the rates follow $p^B$ exactly (asserted in the code), and the summary column
+  equals the refit exponent over $B$.
+- Not applicable (no gains, no integration): stability, gain clamp, gain adaptation and target
+  feasibility checks.
 
 - Single run (one noise seed and one stimulus seed); no uncertainty across seeds yet.
 - Runtime 97 s.
