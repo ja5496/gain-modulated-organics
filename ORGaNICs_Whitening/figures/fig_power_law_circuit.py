@@ -72,7 +72,7 @@ def draw(d):
     ax_a.set_xlim(0, 180)
     ax_a.set_xticks([0, 90, 180])
     ax_a.set_yticks([0, 0.1, 0.2])
-    ax_a.set_xlabel('Stimulus orientation (°)')
+    ax_a.set_xlabel('Stimulus (°)')
     ax_a.set_ylabel('Probability')
 
     xs = np.concatenate([d['x_cov'], d['x_rate']])

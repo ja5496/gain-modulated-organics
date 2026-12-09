@@ -66,7 +66,7 @@ def draw(d):
         ax_c.plot(s, d[f'fit_A_circuit_{e}'] / A0, color=COLORS[f'env_{e}'], lw=1.0, label=e)
     ax_c.plot([], [], color='black', lw=0.8, ls=(0, (3, 1.5)), label='Normative')
     ax_c.plot([], [], color='black', lw=1.0, label='Circuit fit')
-    ax_c.set_xlabel('Stimulus orientation (°)')
+    ax_c.set_xlabel('Stimulus (°)')
     ax_c.set_ylabel(r'Pre-normalization magnitude $A/A_0$')
     ax_c.set_xlim(0, 180)
     ax_c.set_xticks([0, 90, 180])

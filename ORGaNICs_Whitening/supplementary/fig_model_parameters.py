@@ -193,7 +193,7 @@ def main():
     ax_b.set_xlim(0, 180)
     ax_b.set_xticks([0, 90, 180])
     ax_b.set_ylim(0, None)
-    ax_b.set_xlabel('Stimulus orient. (deg)')
+    ax_b.set_xlabel('Stimulus (°)')
     ax_b.set_ylabel('Input drive, $z_i$')
 
     # c: target covariance (one RF)

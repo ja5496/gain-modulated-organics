@@ -167,6 +167,6 @@ if __name__ == "__main__":
             ax.tick_params(axis='y', left=False, labelleft=False)
     #axes[0, 0].legend(fontsize=10, frameon=False)
 
-    fig.supxlabel('Stimulus orientation (deg)', fontsize=20)
+    fig.supxlabel('Stimulus (°)', fontsize=20)
     plt.tight_layout()
     plt.show()

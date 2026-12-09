@@ -284,7 +284,7 @@ if __name__ == "__main__":
                        xycoords=('data', 'axes fraction'), textcoords=('data', 'axes fraction'),
                        arrowprops=dict(arrowstyle='-|>', color='black', linewidth=2.5, mutation_scale=18))
 
-    ax_flank.set_xlabel("Stimulus orientation", fontsize=20)
+    ax_flank.set_xlabel("Stimulus (°)", fontsize=20)
     ax_flank.set_xlim(0, 180)
     ax_flank.set_xticks([0, 90, 180])
     ax_flank.set_xticklabels(['0', '90', '180'], fontsize=18)

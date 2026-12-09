@@ -377,7 +377,7 @@ def plot():
                       arrowprops=dict(arrowstyle='-|>', color='black', lw=1.0, mutation_scale=8))
         ax_t.set_xlim(0, 180)
         ax_t.set_xticks([0, 90, 180])
-        ax_t.set_xlabel('Orientation (deg)')
+        ax_t.set_xlabel('Stimulus (°)')
         ax_t.set_ylim(bottom=0)
         ax_t.legend(loc='upper right', fontsize=7, handlelength=1.0, bbox_to_anchor=(1.05, 1.0))
 
