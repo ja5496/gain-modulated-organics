@@ -159,17 +159,18 @@ def run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline=0.0, history
     mu_cRF      = unpacked['mu_cRF']
     mu_surround = unpacked['mu_surround']
 
-    if cond == 'adapt CRF only':
+    location = ADAPT_LOCATION_FOR_COND[cond]   # by routing, not name ('uniform adaptation' is cRF-only)
+    if location == 'adapt CRF only':
         g_surround = np.zeros(K)
         v_surround = np.zeros(K)
         mu_surround = np.zeros(K)
-    elif cond == 'adapt surround only':
+    elif location == 'adapt surround only':
         g_cRF = np.zeros(K)
         v_cRF = np.zeros(K)
         mu_cRF = np.zeros(K)
 
     # If the ensemble never drives an interneuron's variance above theta_t, every gain clips to 0.
-    g_active = g_cRF if cond != 'adapt surround only' else g_surround
+    g_active = g_cRF if location != 'adapt surround only' else g_surround
     n_active = int(np.sum(g_active > 1e-3))
     print(f"  [{cond}] gains active (>1e-3): {n_active}/{K} interneurons "
           f"(mean={g_active.mean():.4g}, max={g_active.max():.4g})")
@@ -316,14 +317,19 @@ def wrap_deg(theta):
     return (np.asarray(theta) + 90) % 180 - 90
 
 
-def offline_tuning_curves(dyn, stim_gen, cond, g_cRF, g_surround, probe_rad):
+def offline_tuning_curves(dyn, stim_gen, cond, g_cRF, g_surround, probe_rad, return_z_prime=False):
     '''cRF firing rates (N_RF, len(probe_rad)) at the closed-form fixed point (get_response_offline)
     with gains (g_cRF, g_surround) frozen, for PROBE_CONTRAST gratings at each orientation of
-    probe_rad routed like cond's ensemble (so probes are the adaptors' size).'''
+    probe_rad routed like cond's ensemble (so probes are the adaptors' size).
+    return_z_prime: also return z' = (I + M)^-1 z (N_TOT, len(probe_rad)); the fixed-point formula
+    is only valid where z' >= 0 (rectification).'''
     probes = np.stack([stim_gen.oriented_drive(theta, PROBE_CONTRAST, ADAPT_LOCATION_FOR_COND[cond])
                        for theta in probe_rad], axis=1)   # (N_TOT, len(probe_rad))
     M = offline_gain_operator(dyn, g_cRF, g_surround)
-    return get_response_offline(dyn, probes, M)[CRF_SLICE]
+    rates = get_response_offline(dyn, probes, M)[CRF_SLICE]
+    if return_z_prime:
+        return rates, np.linalg.solve(np.eye(probes.shape[0]) + M, probes)   # Eq. z_prime
+    return rates
 
 
 def multi_seed_tuning(dyn, stim_gen, seeds, probe_rad, noise_cfg=None, surround_msg_baseline=0.0):
@@ -333,15 +339,19 @@ def multi_seed_tuning(dyn, stim_gen, seeds, probe_rad, noise_cfg=None, surround_
     - 'steady': offline cRF tuning curves at probe_rad (offline_tuning_curves, final gains frozen)
     - 'stream': in-stream cRF tuning curves (tuning_curves: 2nd half of the run, at the
       num_angles presented orientations), as firing rates
-    - 'n_active': number of gains > 1e-3 in each region that received the ensemble.
+    - 'n_active': number of gains > 1e-3 in each region that received the ensemble
+    - 'g_cRF', 'g_surround': final gains (K,)
+    - 'z_prime_min': min over neurons and probes of z' (offline validity needs z' >= 0) and
+      'z_prime_n_neg': number of negative z' entries among the cRF neurons.
     noise_cfg: configure_noise's return value (None: noise-free), re-seeded per run with the same
     Fano factor. Only these summaries are kept between runs (each run's history is ~0.5 GB).
 
     Returns {cond: {'steady': (S, N_RF, n_probes), 'stream': (S, N_RF, num_angles),
-    'n_active': (S,)}}.
+    'n_active': (S,), 'g_cRF', 'g_surround': (S, K), 'z_prime_min', 'z_prime_n_neg': (S,)}}.
     '''
     conds = [c for pair in SIZE_CONDS.values() for c in pair]
-    out = {c: dict(steady=[], stream=[], n_active=[]) for c in conds}
+    out = {c: dict(steady=[], stream=[], n_active=[], g_cRF=[], g_surround=[], z_prime_min=[],
+                   z_prime_n_neg=[]) for c in conds}
     for seed in seeds:
         print(f"  seed {seed}")
         for cond in conds:
@@ -355,7 +365,17 @@ def multi_seed_tuning(dyn, stim_gen, seeds, probe_rad, noise_cfg=None, surround_
             run = history.pop(cond)
             rate, _, _ = tuning_curves(run['y_hist'], run['centers'], stim_gen.num_angles)
             out[cond]['stream'].append(rate[CRF_SLICE])
-            out[cond]['steady'].append(offline_tuning_curves(dyn, stim_gen, cond, g_cRF, g_surround, probe_rad))
+            steady, z_prime = offline_tuning_curves(dyn, stim_gen, cond, g_cRF, g_surround, probe_rad,
+                                                    return_z_prime=True)
+            out[cond]['steady'].append(steady)
+            out[cond]['g_cRF'].append(g_cRF)
+            out[cond]['g_surround'].append(g_surround)
+            out[cond]['z_prime_min'].append(z_prime.min())
+            out[cond]['z_prime_n_neg'].append(int(np.sum(z_prime[CRF_SLICE] < 0)))
+            if z_prime.min() < 0:
+                print(f"  WARNING: [{cond}] seed {seed}: {int(np.sum(z_prime[CRF_SLICE] < 0))} negative "
+                      f"cRF z' entries (min z' over all neurons {z_prime.min():.3g}); the offline "
+                      f"fixed point is not exact there")
             g = np.concatenate([g_cRF, g_surround]) if ADAPT_LOCATION_FOR_COND[cond] == 'adapt CRF and surround' else g_cRF
             out[cond]['n_active'].append(int(np.sum(g > 1e-3)))
             del run, history
