@@ -59,7 +59,7 @@ ADAPTOR_THETA        = np.pi / 2   # radians: midway between neurons 6 (83.08 de
 # exact). If False, they use the closed-form fixed point (get_response_offline - fast).
 online = False
 
-# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current c with
+# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current j with
 # theta_t raised by 0.625 x the noise offset). None is the noise-free model. Probes stay
 # noise-free fixed points either way.
 NOISE = DEFAULT_NOISE

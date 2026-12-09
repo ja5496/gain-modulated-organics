@@ -5,17 +5,17 @@ u+ gating of the gain feedback):
     Eq. dy:  tau_y dy/dt = -y + beta z + W_yy sqrt(y+) / (1 + a+) - u+ * W_yv v
     Eq. du:  tau_u du/dt = -u + (sigma/2)^2 + N (y+ * (u+)^2)
     Eq. da:  tau_a da/dt = -a + u+ + a * u+
-    Eq. dv:  tau_v dv/dt = -v + g * c,          c = W_yv^T sqrt(y+)
-    Eq. dg:  tau_g dg/dt = (c - mu)^2 - theta_t
-    Eq. dmu: tau_mu dmu/dt = -mu + c
+    Eq. dv:  tau_v dv/dt = -v + g * j,          j = W_yv^T sqrt(y+)
+    Eq. dg:  tau_g dg/dt = (j - mu)^2 - theta_t
+    Eq. dmu: tau_mu dmu/dt = -mu + j
 
-with y+ = floor(y)^2, u+ = floor(u)^(1/2), a+ = floor(a). v, g, mu and c are local to each RF;
+with y+ = floor(y)^2, u+ = floor(u)^(1/2), a+ = floor(a). v, g, mu and j are local to each RF;
 the model keeps one cRF copy and one representative surround copy (u, a likewise).
 
 1. The right-hand side matches an independent per-neuron implementation at random states.
-2. With gains frozen, the analytic fixed point (Eq. y_steady, with v* = g * c*) is a zero of the
+2. With gains frozen, the analytic fixed point (Eq. y_steady, with v* = g * j*) is a zero of the
    right-hand side.
-3. With gains_nonneg, g >= 0 after every step; under constant input c -> mu, so g decays to 0.
+3. With gains_nonneg, g >= 0 after every step; under constant input j -> mu, so g decays to 0.
 '''
 
 import contextlib
@@ -50,7 +50,7 @@ def make_model(**kw):
 
 def reference_rhs(dyn, s, z, noise_kind='none', eta=None):
     '''Per-neuron loop over the six equations; u, a expanded to every neuron of every set and
-    v, g, mu, c handled per RF (sets 1..N_SETS-1 share the surround copy). With noise_kind and a
+    v, g, mu, j handled per RF (sets 1..N_SETS-1 share the surround copy). With noise_kind and a
     held eta (N_TOT,), every downstream term reads the noisy output of Eq. noise (set_noise):
     s_hat = floor(s + eta), s = y+ ('rate') or floor(y) ('sqrt_rate'); the leak -y does not.'''
     p = dyn.unpack_state(s)
@@ -67,7 +67,7 @@ def reference_rhs(dyn, s, z, noise_kind='none', eta=None):
     up = np.maximum(u, 0) ** 0.5
     ap = np.maximum(a, 0)
     rf = {'cRF': 0, 'surround': 1}
-    c = {k: W.T @ np.sqrt(yp[i * N_RF:(i + 1) * N_RF]) for k, i in rf.items()}
+    j = {k: W.T @ np.sqrt(yp[i * N_RF:(i + 1) * N_RF]) for k, i in rf.items()}
     v_of_set = [p['v_cRF']] + [p['v_surround']] * (N_SETS - 1)
 
     dy = np.zeros(N_TOT)
@@ -84,9 +84,9 @@ def reference_rhs(dyn, s, z, noise_kind='none', eta=None):
     out = dict(y=dy, u_cRF=du[:N_RF], u_surround=du[N_RF:2 * N_RF],
                a_cRF=da[:N_RF], a_surround=da[N_RF:2 * N_RF])
     for k in rf:
-        out[f'v_{k}'] = (-p[f'v_{k}'] + p[f'g_{k}'] * c[k]) / dyn.tau_v
-        out[f'g_{k}'] = ((c[k] - p[f'mu_{k}']) ** 2 - dyn.theta_t) / dyn.tau_g
-        out[f'mu_{k}'] = (-p[f'mu_{k}'] + c[k]) / dyn.tau_mu
+        out[f'v_{k}'] = (-p[f'v_{k}'] + p[f'g_{k}'] * j[k]) / dyn.tau_v
+        out[f'g_{k}'] = ((j[k] - p[f'mu_{k}']) ** 2 - dyn.theta_t) / dyn.tau_g
+        out[f'mu_{k}'] = (-p[f'mu_{k}'] + j[k]) / dyn.tau_mu
     return out
 
 
@@ -138,8 +138,8 @@ def test_frozen_gain_fixed_point_is_analytic():
 
 
 def test_gain_clamp_and_decay_under_constant_input():
-    '''Constant input from the g = 0 fixed point with mu = c* and small positive gains g0:
-    (c - mu)^2 stays ~0, so each g decreases at rate theta_t/tau_g, reaches 0 and stays there
+    '''Constant input from the g = 0 fixed point with mu = j* and small positive gains g0:
+    (j - mu)^2 stays ~0, so each g decreases at rate theta_t/tau_g, reaches 0 and stays there
     (gains_nonneg clamp). g0_k = theta_k * 100 ms / tau_g, so every gain hits 0 near 100 ms.'''
     dyn = make_model(gains_nonneg=True)
     dyn.tau_g, dyn.tau_mu = 5.0, 2.0
@@ -272,8 +272,8 @@ def test_membrane_noise_enters_only_eq_dy():
     np.testing.assert_array_equal(dyn._surround_msg(s), make_model()._surround_msg(s))
 
 
-def test_c_noise_enters_only_the_adaptation_current():
-    '''loc='c': v, g, mu see the noisy c of the output variant; y, u, a and the surround message are
+def test_j_noise_enters_only_the_adaptation_current():
+    '''loc='j': v, g, mu see the noisy j of the output variant; y, u, a and the surround message are
     the noise-free ones.'''
     rng = np.random.default_rng(6)
     sg = StimulusGenerator(N=N_RF, N_RF=N_RF, N_SETS=N_SETS)
@@ -281,7 +281,7 @@ def test_c_noise_enters_only_the_adaptation_current():
     z = sg.oriented_drive(rng.uniform(0, np.pi), 0.8, 'adapt CRF only')
     eta = rng.normal(0, 0.1, N_RF * N_SETS)
     dyn = make_model()
-    dyn.set_noise('sqrt_rate', fano=0.05, seed=0, loc='c')
+    dyn.set_noise('sqrt_rate', fano=0.05, seed=0, loc='j')
     dyn._noise_eta = eta
     got = dyn.unpack_state(dyn._derivatives(s, z, 0.0))
     clean = reference_rhs(dyn, s, z)

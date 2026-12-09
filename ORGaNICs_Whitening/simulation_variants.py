@@ -5,9 +5,9 @@ Flagged variants of the joint normalization + adaptation circuit. Nothing in
 simulation.py is changed: this module re-implements V1Dynamics_Surround's equations with
 every alternative studied in the supplementary investigation behind an option, so that the
 previous ("old") and current equations run side by side. CODEBASE is the form now in
-V1Dynamics_Surround (identical to NEW: u+ gating, v = low-pass of g*c, gains driven by
-(c - mu)^2, rectified c). PREVIOUS is the form before that change (a+/(1+a+) gating, v =
-low-pass of c, gains driven by the filtered v).
+V1Dynamics_Surround (identical to NEW: u+ gating, v = low-pass of g*j, gains driven by
+(j - mu)^2, rectified j). PREVIOUS is the form before that change (a+/(1+a+) gating, v =
+low-pass of j, gains driven by the filtered v).
 
 Time unit: ms (as in simulation.py). Integration: classical RK4 with fixed step dt, as in
 V1Dynamics_Surround.run_simulation; gains are clamped to >= 0 after every step.
@@ -19,23 +19,23 @@ Variables (B = batch of independent simulations run in parallel)
     g  (B, 2, K)   interneuron gains: [cRF, surround]. As in V1Dynamics_Surround, one shared
                    surround copy is driven by surround set 1 and applied to every surround set.
     v  (B, 2, K)   adaptation interneurons
-    f  (B, 2, K)   c low-pass filtered at tau_v (only used by variance_signal='filtered' when
+    f  (B, 2, K)   j low-pass filtered at tau_v (only used by variance_signal='filtered' when
                    gain_placement='interneuron'; equals v when gain_placement='principal')
     mu (B, 2, N_RF) slow running mean of the principal responses; W.T @ mu is the running mean
-                   of c (Eq. dmu is linear, so tracking y and projecting is the same as tracking c).
+                   of j (Eq. dmu is linear, so tracking y and projecting is the same as tracking j).
                    V1Dynamics_Surround tracks the same quantity directly in interneuron space:
                    its mu_cRF (K,) equals W.T @ this mu_cRF.
 
 Equation options (EquationOptions)
     gating              'a'  feedback gated by a+/(1+a+)                      [previous]
                         'u'  feedback gated by u+                             [Eq. 1, codebase]
-    gain_placement      'principal'    feedback W (g*v),  tau_v dv/dt = -v + c    [previous]
-                        'interneuron'  feedback W v,      tau_v dv/dt = -v + g*c  [Eq. 4, codebase]
-    variance_signal     'filtered'  tau_g dg/dt = (c_filtered - mu)^2 - theta_t   [previous: uses v]
-                        'instant'   tau_g dg/dt = (c - mu)^2 - theta_t            [Eq. 5, codebase]
-    rectify_c           False  c = W.T y                                      [previous]
-                        True   c = W.T max(y, 0)                              [Eqs. 1-6, codebase]
-    rectified_variance  True   tau_g dg/dt = max(c - mu, 0)^2 - theta_t       [Eq. 15]
+    gain_placement      'principal'    feedback W (g*v),  tau_v dv/dt = -v + j    [previous]
+                        'interneuron'  feedback W v,      tau_v dv/dt = -v + g*j  [Eq. 4, codebase]
+    variance_signal     'filtered'  tau_g dg/dt = (j_filtered - mu)^2 - theta_t   [previous: uses v]
+                        'instant'   tau_g dg/dt = (j - mu)^2 - theta_t            [Eq. 5, codebase]
+    rectify_j           False  j = W.T y                                      [previous]
+                        True   j = W.T max(y, 0)                              [Eqs. 1-6, codebase]
+    rectified_variance  True   tau_g dg/dt = max(j - mu, 0)^2 - theta_t       [Eq. 15]
     normalization       False  no u, a, W_yy; beta = 1; ungated feedback      [Eqs. 9-12]
 
 The EquationOptions field defaults are the PREVIOUS form (kept so existing option
@@ -63,7 +63,7 @@ class EquationOptions:
     gating: str = 'a'
     gain_placement: str = 'principal'
     variance_signal: str = 'filtered'
-    rectify_c: bool = False
+    rectify_j: bool = False
     rectified_variance: bool = False
     normalization: bool = True
 
@@ -73,12 +73,12 @@ class EquationOptions:
         assert self.variance_signal in ('filtered', 'instant')
 
 
-# Eqs. 1-6 of the instructions (u+ gating, gain inside the v equation, variance from c)
-NEW = EquationOptions(gating='u', gain_placement='interneuron', variance_signal='instant', rectify_c=True)
+# Eqs. 1-6 of the instructions (u+ gating, gain inside the v equation, variance from j)
+NEW = EquationOptions(gating='u', gain_placement='interneuron', variance_signal='instant', rectify_j=True)
 # The equations exactly as implemented in simulation.V1Dynamics_Surround (since it adopted Eqs. 1-6)
 CODEBASE = NEW
 # The form V1Dynamics_Surround used before (a+/(1+a+) gating, gain on the feedback, variance of
-# the tau_v-filtered v, unrectified c)
+# the tau_v-filtered v, unrectified j)
 PREVIOUS = EquationOptions()
 
 
@@ -234,29 +234,29 @@ class AdaptiveORGaNICs:
 
         r_seen, rate_seen = self._seen_response(y, extra)         # sqrt(y+), y+ seen downstream
         # What the adaptation interneurons and the running mean see. Response noise does not
-        # change the rectify_c option: without noise each case reduces to the noise-free one.
-        y_clean = np.maximum(y, 0.0) if o.rectify_c else y
+        # change the rectify_j option: without noise each case reduces to the noise-free one.
+        y_clean = np.maximum(y, 0.0) if o.rectify_j else y
         if self.noise.kind == 'white_response':
-            y_for_c = y_clean + extra.get('eta', 0.0)
+            y_for_j = y_clean + extra.get('eta', 0.0)
         elif self.noise.kind == 'poisson_response' and extra.get('rate_hat') is not None:
-            y_for_c = np.where(extra['noisy'], r_seen, y_clean)   # counts are rectified by nature
+            y_for_j = np.where(extra['noisy'], r_seen, y_clean)   # counts are rectified by nature
         else:
-            y_for_c = y_clean
+            y_for_j = y_clean
 
-        # Eq. c: input current to the adaptation interneurons, one cRF copy and one surround copy
-        c = np.concatenate([y_for_c[:, :n] @ W, y_for_c[:, n:2 * n] @ W if NS >= 2 else np.zeros_like(g[:, :K])],
+        # Eq. j: input current to the adaptation interneurons, one cRF copy and one surround copy
+        j = np.concatenate([y_for_j[:, :n] @ W, y_for_j[:, n:2 * n] @ W if NS >= 2 else np.zeros_like(g[:, :K])],
                            axis=1)                                # (B, 2K)
-        mu_c = np.concatenate([mu[:, :n] @ W, mu[:, n:] @ W], axis=1)
+        mu_j = np.concatenate([mu[:, :n] @ W, mu[:, n:] @ W], axis=1)
 
         # Eq. dv, feedback
         if o.gain_placement == 'principal':
-            dv = (-v + c) / p.tau_v
+            dv = (-v + j) / p.tau_v
             fb_int = g * v
             df = dv                                               # f == v in this placement
         else:
-            dv = (-v + g * c) / p.tau_v
+            dv = (-v + g * j) / p.tau_v
             fb_int = v
-            df = (-f + c) / p.tau_v
+            df = (-f + j) / p.tau_v
         fb_cRF = fb_int[:, :K] @ W.T
         fb_sur = fb_int[:, K:] @ W.T
         fb = np.concatenate([fb_cRF] + [fb_sur] * (NS - 1), axis=1)
@@ -264,13 +264,13 @@ class AdaptiveORGaNICs:
         # Eq. dg, dmu
         if adapt:
             if o.variance_signal == 'instant':
-                dev = c - mu_c
+                dev = j - mu_j
             else:
-                dev = (v if o.gain_placement == 'principal' else f) - mu_c
+                dev = (v if o.gain_placement == 'principal' else f) - mu_j
             if o.rectified_variance:
                 dev = np.maximum(dev, 0.0)
             dg = (dev * dev - self._theta2) / p.tau_g
-            y_mu = y_for_c[:, :2 * n] if NS >= 2 else np.concatenate([y_for_c[:, :n], np.zeros_like(mu[:, n:])], axis=1)
+            y_mu = y_for_j[:, :2 * n] if NS >= 2 else np.concatenate([y_for_j[:, :n], np.zeros_like(mu[:, n:])], axis=1)
             dmu = (-mu + y_mu) / p.tau_mu
         else:
             dg = np.zeros_like(g)

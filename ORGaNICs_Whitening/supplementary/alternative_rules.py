@@ -7,14 +7,14 @@ everything else held the same.
 
 Rules (columns of the figure):
   covariance   Covariance homeostasis (the model of the main text): frame N13_mercedes_K182,
-               tau_g dg/dt = (c - mu)^2 - theta_t, theta_t = diag(W^T Sigma_target W).
+               tau_g dg/dt = (j - mu)^2 - theta_t, theta_t = diag(W^T Sigma_target W).
   variance     Variance normalization: identity frame (K = N_RF = 13, interneuron k reads and
                feeds back onto principal neuron k only); gain dynamics unchanged, so
                theta_t = diag(Sigma_target).
-  first_order  First-order homeostasis: identity frame; tau_g dg/dt = c - theta_1 (no mean
-               subtraction), with c = W^T sqrt(y+) = floor(y) and theta_1 the mean, over
+  first_order  First-order homeostasis: identity frame; tau_g dg/dt = j - theta_1 (no mean
+               subtraction), with j = W^T sqrt(y+) = floor(y) and theta_1 the mean, over
                orientations, of the unadapted (g = 0) fixed-point response y of the cRF neurons to
-               a large grating at contrast 0.8. Feedback is unchanged (u+ * W v, v -> g * c).
+               a large grating at contrast 0.8. Feedback is unchanged (u+ * W v, v -> g * j).
 
 In every case the gains are clamped to g >= 0, and the probe responses are computed from the
 analytical fixed point (Eq. S17), which holds for any feedback of the form W D(g) W^T.
@@ -109,8 +109,8 @@ class GainRuleDynamics(V1Dynamics_Surround):
       noise_kind   'white'    s + amp * xi                (constant variance amp^2)
                    'poisson'  s + sqrt(amp * s+) * xi     (variance = Fano factor amp x signal, the
                                                            Gaussian approximation in stimuli.py)
-      noise_loc    'gain'      s = r = sqrt(y+) as read by the gain pathway only: c in Eqs. dg, dmu
-                   'response'  s = r as read by the adaptation interneurons: c in Eqs. dv, dg, dmu
+      noise_loc    'gain'      s = r = sqrt(y+) as read by the gain pathway only: j in Eqs. dg, dmu
+                   'response'  s = r as read by the adaptation interneurons: j in Eqs. dv, dg, dmu
                    'input'     s = z, the input drive of every principal cell (whole circuit)
     '''
 
@@ -118,7 +118,7 @@ class GainRuleDynamics(V1Dynamics_Surround):
     noise_loc = 'gain'
     noise_amp = 0.0
     noise_bin_steps = 1
-    first_order = False  # tau_g dg/dt = c - theta_first instead of (c - mu)^2 - theta_t
+    first_order = False  # tau_g dg/dt = j - theta_first instead of (j - mu)^2 - theta_t
     theta_first = None   # (K,) first-order targets
 
     _calls = 0
@@ -145,19 +145,19 @@ class GainRuleDynamics(V1Dynamics_Surround):
         r_sets = [r[:N_RF], r[N_RF:2 * N_RF] if N_SETS >= 2 else np.zeros(N_RF)]
         offs = [(self._off_g_cRF, self._off_mu_cRF, self._off_v_cRF),
                 (self._off_g_surround, self._off_mu_surround, self._off_v_surround)]
-        for j, (off_g, off_mu, off_v) in enumerate(offs):
-            r_j = (self._noise(r_sets[j], self._xi[j])
-                   if noisy and self.noise_loc in ('gain', 'response') else r_sets[j])
-            c = W.T @ r_j
+        for s, (off_g, off_mu, off_v) in enumerate(offs):
+            r_s = (self._noise(r_sets[s], self._xi[s])
+                   if noisy and self.noise_loc in ('gain', 'response') else r_sets[s])
+            j = W.T @ r_s
             mu = state[off_mu:off_mu + K]
             if self.first_order:
-                d[off_g:off_g + K] = (c - self.theta_first) / self.tau_g             # first-order rule
+                d[off_g:off_g + K] = (j - self.theta_first) / self.tau_g             # first-order rule
             else:
-                d[off_g:off_g + K] = ((c - mu) ** 2 - self.theta_t) / self.tau_g      # Eq. dg
-            d[off_mu:off_mu + K] = (-mu + c) / self.tau_mu                             # Eq. dmu
+                d[off_g:off_g + K] = ((j - mu) ** 2 - self.theta_t) / self.tau_g      # Eq. dg
+            d[off_mu:off_mu + K] = (-mu + j) / self.tau_mu                             # Eq. dmu
             if noisy and self.noise_loc == 'response':
                 g = state[off_g:off_g + K]
-                d[off_v:off_v + K] = (-state[off_v:off_v + K] + g * c) / self.tau_v    # Eq. dv
+                d[off_v:off_v + K] = (-state[off_v:off_v + K] + g * j) / self.tau_v    # Eq. dv
         return d
 
 

@@ -62,7 +62,7 @@ def small_model(options=sv.PREVIOUS, theta=None, **kw):
 
 
 GATING_PLACEMENT = [(g, pl) for g in ('a', 'u') for pl in ('principal', 'interneuron')]
-ALL_OPTIONS = [sv.EquationOptions(gating=g, gain_placement=pl, variance_signal=vs, rectify_c=rc,
+ALL_OPTIONS = [sv.EquationOptions(gating=g, gain_placement=pl, variance_signal=vs, rectify_j=rc,
                                   rectified_variance=rv, normalization=nm)
                for g, pl, vs, rc, rv, nm in itertools.product(
                    ('a', 'u'), ('principal', 'interneuron'), ('filtered', 'instant'),
@@ -92,8 +92,8 @@ def reference_rhs(W, N, W_yy, p, opt, theta, n, NS, st, z, q_delayed=None, eta=N
       st: dict y (NT), u (NT), a (NT), g (2, K), v (2, K), f (2, K), mu (2, n) [neuron space]
       q_delayed: None (no delay) or (NT,) pool contributions that the cRF receives from the surround
       eta: None, or (NT,) white_response noise added to sqrt(y+)
-    Returns dict of derivatives; 'dmu_c' is the derivative of the running mean in interneuron
-    space, tau_mu dmu_c/dt = -mu_c + c with mu_c = W.T mu.
+    Returns dict of derivatives; 'dmu_j' is the derivative of the running mean in interneuron
+    space, tau_mu dmu_j/dt = -mu_j + j with mu_j = W.T mu.
     '''
     NT = n * NS
     Kk = W.shape[1]
@@ -106,13 +106,13 @@ def reference_rhs(W, N, W_yy, p, opt, theta, n, NS, st, z, q_delayed=None, eta=N
     uplus = np.maximum(u, 0.0) ** 0.5                    # u+ = max(u, 0)^(1/2)
     aplus = np.maximum(a, 0.0)                           # a+ = max(a, 0)
 
-    # c: cRF copy from block 0, shared surround copy from block 1
-    src = sqrt_yplus if opt.rectify_c else y
-    c = np.zeros((2, Kk))
-    c[0] = W.T @ src[0:n]
+    # j: cRF copy from block 0, shared surround copy from block 1
+    src = sqrt_yplus if opt.rectify_j else y
+    j = np.zeros((2, Kk))
+    j[0] = W.T @ src[0:n]
     if NS >= 2:
-        c[1] = W.T @ src[n:2 * n]
-    mu_c = np.stack([W.T @ mu[0], W.T @ mu[1]])
+        j[1] = W.T @ src[n:2 * n]
+    mu_j = np.stack([W.T @ mu[0], W.T @ mu[1]])
 
     out = {}
     dv = np.zeros((2, Kk))
@@ -120,20 +120,20 @@ def reference_rhs(W, N, W_yy, p, opt, theta, n, NS, st, z, q_delayed=None, eta=N
     fb = np.zeros((2, n))
     for i in range(2):
         if opt.gain_placement == 'principal':
-            dv[i] = (-v[i] + c[i]) / p.tau_v
+            dv[i] = (-v[i] + j[i]) / p.tau_v
             fb[i] = W @ (g[i] * v[i])
             df[i] = dv[i]
-            c_filtered = v[i]
+            j_filtered = v[i]
         else:
-            dv[i] = (-v[i] + g[i] * c[i]) / p.tau_v
+            dv[i] = (-v[i] + g[i] * j[i]) / p.tau_v
             fb[i] = W @ v[i]
-            df[i] = (-f[i] + c[i]) / p.tau_v
-            c_filtered = f[i]
-        dev = (c[i] if opt.variance_signal == 'instant' else c_filtered) - mu_c[i]
+            df[i] = (-f[i] + j[i]) / p.tau_v
+            j_filtered = f[i]
+        dev = (j[i] if opt.variance_signal == 'instant' else j_filtered) - mu_j[i]
         var = np.maximum(dev, 0.0) ** 2 if opt.rectified_variance else dev ** 2
         out.setdefault('dg', np.zeros((2, Kk)))[i] = (var - theta) / p.tau_g
     out['dv'], out['df'] = dv, df
-    out['dmu_c'] = (-mu_c + c) / p.tau_mu
+    out['dmu_j'] = (-mu_j + j) / p.tau_mu
 
     dy = np.zeros(NT)
     du = np.zeros(NT)
@@ -151,9 +151,9 @@ def reference_rhs(W, N, W_yy, p, opt, theta, n, NS, st, z, q_delayed=None, eta=N
     if opt.normalization:
         for i in range(NT):
             pool = 0.0
-            for j in range(NT):
-                delayed = q_delayed is not None and i < n and j >= n      # surround -> cRF
-                pool += N[i, j] * (q_delayed[j] if delayed else q[j])
+            for m in range(NT):
+                delayed = q_delayed is not None and i < n and m >= n      # surround -> cRF
+                pool += N[i, m] * (q_delayed[m] if delayed else q[m])
             du[i] = (-u[i] + (p.sigma / 2.0) ** 2 + pool) / p.tau_u
             da[i] = (-a[i] + uplus[i] + a[i] * uplus[i]) / p.tau_a
     out['dy'], out['du'], out['da'] = dy, du, da
@@ -205,9 +205,9 @@ def test_rhs_matches_equations_for_every_option_combination(delay):
             if opt.gain_placement == 'interneuron' or opt.variance_signal == 'filtered':
                 assert np.abs(got['f'] - ref['df']).max() < 1e-12, f'df mismatch for {opt}'
             # Running mean: the module tracks it in neuron space; its projection must obey
-            # tau_mu dmu_c/dt = -mu_c + c (linearity), also with rectify_c=True.
-            dmu_c = np.stack([W_SMALL.T @ got['mu'][0], W_SMALL.T @ got['mu'][1]])
-            assert np.abs(dmu_c - ref['dmu_c']).max() < 1e-12, f'dmu mismatch for {opt}'
+            # tau_mu dmu_j/dt = -mu_j + j (linearity), also with rectify_j=True.
+            dmu_j = np.stack([W_SMALL.T @ got['mu'][0], W_SMALL.T @ got['mu'][1]])
+            assert np.abs(dmu_j - ref['dmu_j']).max() < 1e-12, f'dmu mismatch for {opt}'
     print(f'\n[rhs] worst |module - reference| over all option combinations (delay {delay}): {worst:.1e}')
 
 
@@ -238,12 +238,12 @@ def test_rhs_single_set_has_inert_surround_copy():
 
 def test_normalization_off_reduces_exactly_to_reduced_equations():
     '''normalization=False (+ gain_placement='interneuron') must be exactly
-         tau_y dy/dt = -y + z - W v,   tau_v dv/dt = -v + g c,   du/dt = da/dt = 0,
+         tau_y dy/dt = -y + z - W v,   tau_v dv/dt = -v + g j,   du/dt = da/dt = 0,
        and nothing normalization-related may leak in: gating, beta, sigma, W_yy, N, the delay and
        the delayed pool signal must have no effect at all (bit-identical derivatives).'''
     rng = np.random.default_rng(3)
     theta = rng.uniform(0.001, 0.02, K)
-    base = sv.EquationOptions(gain_placement='interneuron', variance_signal='instant', rectify_c=True,
+    base = sv.EquationOptions(gain_placement='interneuron', variance_signal='instant', rectify_j=True,
                               normalization=False)
     m0 = small_model(base, theta=theta)
     state = random_state(rng, 4, m0)
@@ -254,10 +254,10 @@ def test_normalization_off_reduces_exactly_to_reduced_equations():
     for b in range(4):
         st = split_state(m0, state[b])
         y = st['y']
-        c = np.stack([W_SMALL.T @ np.maximum(y[:N_RF], 0), W_SMALL.T @ np.maximum(y[N_RF:2 * N_RF], 0)])
+        j = np.stack([W_SMALL.T @ np.maximum(y[:N_RF], 0), W_SMALL.T @ np.maximum(y[N_RF:2 * N_RF], 0)])
         fb = np.concatenate([W_SMALL @ st['v'][0]] + [W_SMALL @ st['v'][1]] * (N_SETS - 1))
         assert np.abs(d0[b, s['y']] - (-y + z[b] - fb) / p.tau_y).max() < 1e-12
-        assert np.abs(d0[b, s['v']].reshape(2, K) - (-st['v'] + st['g'] * c) / p.tau_v).max() < 1e-12
+        assert np.abs(d0[b, s['v']].reshape(2, K) - (-st['v'] + st['g'] * j) / p.tau_v).max() < 1e-12
         assert np.all(d0[b, s['u']] == 0) and np.all(d0[b, s['a']] == 0)
     # nothing else matters
     Nmat = rng.uniform(0.0, 2.0, (N_TOT, N_TOT))
@@ -360,7 +360,7 @@ def compare_old_new(out, dyn, res, model, steps, tol):
     new_final = model.unpack(res['state'])
     errs['y (raw, final)'] = np.abs(new_final['y'][0] - old_final['y']).max()
     errs['y (raw, presentation ends)'] = np.abs(np.maximum(res['y_end'][0], 0).T - y_h[:, steps - 1::steps]).max()
-    # V1Dynamics_Surround tracks the running mean of c (K); this module tracks it in neuron space
+    # V1Dynamics_Surround tracks the running mean of j (K); this module tracks it in neuron space
     # (N_RF), and W.T @ mu is the same quantity (Eq. dmu is linear).
     W = model.W
     errs['mu cRF (final)'] = np.abs(W.T @ new_final['mu_cRF'][0] - old_final['mu_cRF']).max()
@@ -478,9 +478,9 @@ def analytic_fast_state(model, z, g_cRF, g_sur):
     fp = model.analytic_fixed_point(z[None], g_cRF, g_sur)
     y = fp['y'][0]
     n = model.N_RF
-    c = np.concatenate([W_SMALL.T @ np.maximum(y[:n], 0), W_SMALL.T @ np.maximum(y[n:2 * n], 0)])
+    j = np.concatenate([W_SMALL.T @ np.maximum(y[:n], 0), W_SMALL.T @ np.maximum(y[n:2 * n], 0)])
     g = np.concatenate([g_cRF, g_sur])
-    v = g * c if model.opt.gain_placement == 'interneuron' else c
+    v = g * j if model.opt.gain_placement == 'interneuron' else j
     return np.concatenate([y, fp['u'][0], fp['a'][0], v]), fp
 
 
@@ -503,7 +503,7 @@ def test_fixed_point_matches_analytic(gating, placement):
        a/(1+a) = sqrt(u),  v = D(g) W.T y  (interneuron placement) or W.T y (principal),
     to 1e-6 relative (CLAUDE.md), confirmed with root-finding on the RHS (1e-9), with u* < 1,
     z' >= 0 and all Jacobian eigenvalues in the left half-plane.'''
-    opt = replace(sv.PREVIOUS, gating=gating, gain_placement=placement, rectify_c=(gating == 'u'))
+    opt = replace(sv.PREVIOUS, gating=gating, gain_placement=placement, rectify_j=(gating == 'u'))
     m = small_model(opt)
     z, cases = _fixed_point_cases()
     for label, gc, gs in cases:
@@ -515,11 +515,11 @@ def test_fixed_point_matches_analytic(gating, placement):
         assert st['u'].max() < 1
         rel = lambda x, ref: np.abs(x - ref).max() / np.abs(ref).max()
         e = dict(y=rel(st['y'], fp['y']), u=rel(st['u'], fp['u']), a=rel(st['a'], fp['a']))
-        c = np.concatenate([np.maximum(fp['y'][:, :N_RF], 0) @ W_SMALL,
+        j = np.concatenate([np.maximum(fp['y'][:, :N_RF], 0) @ W_SMALL,
                             np.maximum(fp['y'][:, N_RF:2 * N_RF], 0) @ W_SMALL], axis=1)
-        v_ref = np.concatenate([gc, gs]) * c if placement == 'interneuron' else c
+        v_ref = np.concatenate([gc, gs]) * j if placement == 'interneuron' else j
         v_sim = np.concatenate([st['v_cRF'], st['v_surround']], axis=1)
-        e['v'] = np.abs(v_sim - v_ref).max() / np.abs(c).max()
+        e['v'] = np.abs(v_sim - v_ref).max() / np.abs(j).max()
         for name, err in e.items():
             assert err < 1e-6, f'{label} {name}: {err:.2e}'
 
@@ -551,17 +551,17 @@ def test_fixed_point_matches_analytic(gating, placement):
 
 @pytest.mark.parametrize('gating', ['a', 'u'])
 def test_gain_placements_are_equivalent_for_frozen_gains(gating):
-    '''For frozen g, feedback W (g v) with tau_v dv/dt = -v + c and feedback W v with
-    tau_v dv/dt = -v + g c are the same system (v_interneuron = g v_principal) at every time, not
+    '''For frozen g, feedback W (g v) with tau_v dv/dt = -v + j and feedback W v with
+    tau_v dv/dt = -v + g j are the same system (v_interneuron = g v_principal) at every time, not
     only at steady state; and the state f of the interneuron placement is the codebase v.
     Tolerance 1e-12: round-off only (RK4 commutes with the constant rescaling of v).'''
     rng = np.random.default_rng(41)
     z = rng.uniform(0.0, 0.5, (2, N_TOT))
     gc, gs = rng.uniform(0, 1.5, K), rng.uniform(0, 1.5, K)
-    for rectify_c in (False, True):
+    for rectify_j in (False, True):
         runs = {}
         for pl in ('principal', 'interneuron'):
-            m = small_model(replace(sv.PREVIOUS, gating=gating, gain_placement=pl, rectify_c=rectify_c))
+            m = small_model(replace(sv.PREVIOUS, gating=gating, gain_placement=pl, rectify_j=rectify_j))
             runs[pl] = m.settle(z, gc, gs, settle_ms=150.0, record_traces=True)
         tp, ti = runs['principal']['traces'], runs['interneuron']['traces']
         for name in ('y', 'u', 'a'):
@@ -575,7 +575,7 @@ def test_gain_placements_are_equivalent_for_frozen_gains(gating):
 
 @pytest.mark.parametrize('placement', ['principal', 'interneuron'])
 def test_normalization_off_steady_state(placement):
-    '''normalization=False, frozen g, c = W.T y: the system is linear and its steady state is
+    '''normalization=False, frozen g, j = W.T y: the system is linear and its steady state is
     y = (I + W D(g) W.T)^-1 z for inputs of either sign. 600 ms = 20 tau_v gives exp(-20) = 2e-9
     at worst (the slowest rate is >= 1/tau_v); tolerance 1e-7 relative.'''
     rng = np.random.default_rng(51)
@@ -630,11 +630,11 @@ def test_gains_are_nonnegative_at_every_step():
 @pytest.mark.parametrize('name,opt', [('codebase', sv.PREVIOUS), ('new', sv.NEW),
                                       ('new, rectified variance', replace(sv.NEW, rectified_variance=True))])
 def test_constant_input_gains_decay_to_zero_and_stay(name, opt):
-    '''CLAUDE.md Verification 5. Constant input: c -> mu, so dg/dt -> -theta_t/tau_g until g = 0,
+    '''CLAUDE.md Verification 5. Constant input: j -> mu, so dg/dt -> -theta_t/tau_g until g = 0,
     then g stays at 0. tau_g and tau_mu are shortened to 30 ms (the property does not depend on
     them) and theta_t = 0.05, so the decay from g ~ 0.3-0.6 takes < 400 ms.
-    Slope tolerance 5%: while g decays, y drifts and mu lags c by ~tau_mu dc/dt ~ 30 ms x 2e-3/ms
-    x 0.3 ~ 0.02, i.e. (c - mu)^2 ~ 4e-4 << theta = 0.05 (< 1% of the drive); 5% leaves a factor 5.'''
+    Slope tolerance 5%: while g decays, y drifts and mu lags j by ~tau_mu dj/dt ~ 30 ms x 2e-3/ms
+    x 0.3 ~ 0.02, i.e. (j - mu)^2 ~ 4e-4 << theta = 0.05 (< 1% of the drive); 5% leaves a factor 5.'''
     p = sv.ModelParams(tau_g=30.0, tau_mu=30.0)
     theta = np.full(K, 0.05)
     rng = np.random.default_rng(71)
@@ -666,12 +666,12 @@ def test_constant_input_gains_decay_to_zero_and_stay(name, opt):
 
 
 def test_rectified_variance_term_is_half_of_a_symmetric_deviation_exactly():
-    '''Unit test of the dg drive: for the pair of states y and -y (mu = 0, c = W.T y), the drives
-    max(c, 0)^2 summed over the pair equal the unrectified c^2 of one of them, i.e. the rectified
+    '''Unit test of the dg drive: for the pair of states y and -y (mu = 0, j = W.T y), the drives
+    max(j, 0)^2 summed over the pair equal the unrectified j^2 of one of them, i.e. the rectified
     variance of a symmetric signal is half its variance.'''
     rng = np.random.default_rng(81)
     theta = rng.uniform(0.001, 0.02, K)
-    base = sv.EquationOptions(variance_signal='instant', rectify_c=False)
+    base = sv.EquationOptions(variance_signal='instant', rectify_j=False)
     m_full, m_rect = small_model(base, theta=theta), small_model(replace(base, rectified_variance=True), theta=theta)
     st = m_full.zero_state(2)
     y = rng.standard_normal(N_TOT)
@@ -688,14 +688,14 @@ def test_rectified_variance_term_is_half_of_a_symmetric_deviation_exactly():
 
 def test_rectified_variance_of_noise_is_half_the_variance_statistically():
     '''Statistical version on the integrated drive. normalization off, z = 0, white input noise:
-    c is zero-mean Gaussian. With theta = 0, no clamp and tau_g = 1e9 ms the gains stay ~1e-9
+    j is zero-mean Gaussian. With theta = 0, no clamp and tau_g = 1e9 ms the gains stay ~1e-9
     (no feedback), so g(T) tau_g / T is the time average of the drive; the two runs use the same
     noise. Tolerance: for n_eff independent samples the ratio sum max(x,0)^2 / sum x^2 has s.d.
-    sqrt(3)/2 / sqrt(n_eff); c decorrelates in ~2 tau_y = 0.8 ms, so 100 traces x 60 ms give
+    sqrt(3)/2 / sqrt(n_eff); j decorrelates in ~2 tau_y = 0.8 ms, so 100 traces x 60 ms give
     n_eff ~ 7500 and s.d. ~ 0.01. Accept 0.5 +- 0.05 (5 s.d.) for every interneuron.'''
     p = sv.ModelParams(tau_g=1e9)
     noise = sv.NoiseOptions('white_input', 0.05)
-    base = sv.EquationOptions(variance_signal='instant', rectify_c=False, normalization=False)
+    base = sv.EquationOptions(variance_signal='instant', rectify_j=False, normalization=False)
     g = {}
     for rect in (False, True):
         m = small_model(replace(base, rectified_variance=rect), theta=np.zeros(K), params=p, noise=noise,
@@ -791,7 +791,7 @@ def test_batch_size_follows_theta_and_amplitude_arrays():
 def test_noise_free_row_of_an_amplitude_array_equals_the_noise_free_model_new_equations(kind, amps):
     '''Per-batch amplitude arrays: the row with zero noise (amplitude 0 for white noise, inf for
     Poisson) must reproduce the noise-free model, the other row must not. NEW equations
-    (rectify_c=True). Tolerance 1e-12 (poisson_response takes sqrt(y+^2), a round-off difference).'''
+    (rectify_j=True). Tolerance 1e-12 (poisson_response takes sqrt(y+^2), a round-off difference).'''
     theta, z, _, params = _fast_scenario(seed=111, n_pres=6)
     p = sv.ModelParams(**params)
     ref = small_model(sv.NEW, theta=theta, params=p).simulate(z, 80)
@@ -806,9 +806,9 @@ def test_noise_free_row_of_an_amplitude_array_equals_the_noise_free_model_new_eq
 @pytest.mark.parametrize('kind,amp', [('white_response', 0.0), ('poisson_response', np.inf)])
 def test_FINDING_zero_response_noise_changes_the_codebase_equations(kind, amp):
     '''FINDING. A response-noise kind with zero noise (white amplitude 0; Poisson amplitude inf,
-    documented as "no noise") must reproduce the noise-free model. With rectify_c=False (the
-    codebase equations, c = W.T y) it does not: derivatives() feeds the rectified response to c
-    and to the running mean whenever a response-noise kind is active, i.e. rectify_c is silently
+    documented as "no noise") must reproduce the noise-free model. With rectify_j=False (the
+    codebase equations, j = W.T y) it does not: derivatives() feeds the rectified response to j
+    and to the running mean whenever a response-noise kind is active, i.e. rectify_j is silently
     forced to True (simulation_variants.py lines 215-218).'''
     theta, z, _, params = _fast_scenario(seed=111, n_pres=6)
     p = sv.ModelParams(**params)
@@ -818,7 +818,7 @@ def test_FINDING_zero_response_noise_changes_the_codebase_equations(kind, amp):
     res = m.simulate(z, 80, rng=np.random.default_rng(5))
     err_y = np.abs(res['y_end'] - ref['y_end']).max()
     err_g = np.abs(res['g_end'] - ref['g_end']).max()
-    print(f'\n[finding: response noise forces rectify_c] {kind}: max |dy| {err_y:.2e}, max |dg| {err_g:.2e}')
+    print(f'\n[finding: response noise forces rectify_j] {kind}: max |dy| {err_y:.2e}, max |dg| {err_g:.2e}')
     assert err_y < 1e-12 and err_g < 1e-12, (err_y, err_g)
 
 
@@ -967,7 +967,7 @@ def test_white_response_noise_is_an_exact_ou_process(dt):
 
 def test_white_response_noise_is_added_to_sqrt_y_plus_in_every_downstream_term():
     '''derivatives() with a given eta against the reference equations with sqrt(y+) -> sqrt(y+) + eta
-    in the recurrent drive, the pool (squared) and c; NEW equations (c is rectified there).'''
+    in the recurrent drive, the pool (squared) and j; NEW equations (j is rectified there).'''
     rng = np.random.default_rng(125)
     theta = rng.uniform(0.001, 0.02, K)
     Nmat = rng.uniform(0.0, 2.0, (N_TOT, N_TOT))
@@ -985,8 +985,8 @@ def test_white_response_noise_is_added_to_sqrt_y_plus_in_every_downstream_term()
             got = split_state(m, d[b])
             for name in ('dy', 'du', 'da', 'dg', 'dv'):
                 assert np.abs(got[name[1:]] - ref[name]).max() < 1e-12, (name, opt)
-            dmu_c = np.stack([W_SMALL.T @ got['mu'][0], W_SMALL.T @ got['mu'][1]])
-            assert np.abs(dmu_c - ref['dmu_c']).max() < 1e-12
+            dmu_j = np.stack([W_SMALL.T @ got['mu'][0], W_SMALL.T @ got['mu'][1]])
+            assert np.abs(dmu_j - ref['dmu_j']).max() < 1e-12
 
 
 # ============================================================================== 8. Poisson noise
@@ -1057,7 +1057,7 @@ def test_poisson_response_rate_estimate_is_unbiased_with_the_documented_variance
     the noise, so y+ is known. E[y+_hat] = y+ (5 s.e.), var = y+ ref / (R bin[s]) (12%, as for the
     Poisson input), y+_hat = 0 where y < 0, and the estimate is constant within a bin.
     Also reports (does not assert) the bias of sqrt(y+_hat), the quantity that the recurrent
-    drive and c actually receive.'''
+    drive and j actually receive.'''
     R, bin_ms, dt = 200.0, 1.0, 0.1
     m = small_model(sv.EquationOptions(normalization=False), dt=dt, noise=sv.NoiseOptions('poisson_response', R, bin_ms=bin_ms))
     z = np.linspace(-0.2, 1.0, N_TOT)

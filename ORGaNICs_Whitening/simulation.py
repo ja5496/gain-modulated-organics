@@ -169,8 +169,8 @@ class V1Dynamics_Surround:
         # If True, g_cRF/g_surround are clamped to >=0 after every RK4 step in run_simulation, for
         # the entire adaptation phase - dg/dt itself has no such floor (it's a plain difference of
         # squared terms, see _derivatives), so without this g can go negative and v = low-pass of
-        # g * c flips sign. (Even with g >= 0 the feedback u+ * W @ v is not strictly suppressive:
-        # frame columns have mixed signs, so c and hence v can be negative.)
+        # g * j flips sign. (Even with g >= 0 the feedback u+ * W @ v is not strictly suppressive:
+        # frame columns have mixed signs, so j and hence v can be negative.)
         self.gains_nonneg = gains_nonneg
 
         # Make single-RF W_yy block-diagonal (N_TOT, N_TOT):
@@ -267,8 +267,8 @@ class V1Dynamics_Surround:
             'output'    on what the cells transmit (default; described below)
             'membrane'  as a current in the membrane dynamics: tau_y dy/dt = ... + eta (Eq. dy),
                         and every downstream term reads the outputs of the (noisy) y unchanged
-            'c'         only in the input current of the adaptation interneurons,
-                        c = W_yv^T sqrt(y+)_hat (Eqs. dv, dg, dmu); the recurrent drive and the
+            'j'         only in the input current of the adaptation interneurons,
+                        j = W_yv^T sqrt(y+)_hat (Eqs. dv, dg, dmu); the recurrent drive and the
                         normalization pool read the noise-free outputs
         kind selects the signal s whose Poisson counts set the noise:
             'none'       no noise (default)
@@ -278,7 +278,7 @@ class V1Dynamics_Surround:
         substeps), n ~ Poisson(s / fano) and eta = fano * n - s, so E[eta] = 0 and
         Var[eta] = fano * s (fano: Fano factor in units of s; fano = 1 / (counts per unit s per
         bin)). Within the bin every downstream term reads s_hat = floor(s(t) + eta): the
-        recurrent drive (Eq. dy), the normalization pool (Eq. du) and c (Eqs. dv, dg, dmu). The
+        recurrent drive (Eq. dy), the normalization pool (Eq. du) and j (Eqs. dv, dg, dmu). The
         leak -y of Eq. dy is the membrane potential itself and stays noise-free. Each neuron
         (all N_TOT, surround sets included) gets an independent sample.
 
@@ -296,7 +296,7 @@ class V1Dynamics_Surround:
         terms have the units of y, so rho is not comparable across kinds there.
         '''
         assert kind in ('none', 'rate', 'sqrt_rate'), f"unknown noise kind {kind!r}"
-        assert loc in ('output', 'membrane', 'c'), f"unknown noise loc {loc!r}"
+        assert loc in ('output', 'membrane', 'j'), f"unknown noise loc {loc!r}"
         self.noise_loc = loc
         if kind != 'none':
             assert fano > 0, f"fano must be > 0 for noise kind {kind!r} (got {fano})"
@@ -358,13 +358,13 @@ class V1Dynamics_Surround:
     def half_wave_rectify(self, y, alpha=2.0):  # Used to estimate firing rates from membrane potential
         return (np.maximum(y,0)) ** alpha       # Rectify and raise to the power Beta (NOT input gain)
 
-    def calibrate_theta_t(self, c_cRF_hist=None, c_surround_hist=None, mu_cRF_hist=None, mu_surround_hist=None, C_zz_uniform=None,
+    def calibrate_theta_t(self, j_cRF_hist=None, j_surround_hist=None, mu_cRF_hist=None, mu_surround_hist=None, C_zz_uniform=None,
                           verbose=True, circular_target=False, uniform_target=False):
         '''
         `circular` covariance target:
-            Sets self.theta_t as the mean of the empirical variance of (c - mu) over the second half
+            Sets self.theta_t as the mean of the empirical variance of (j - mu) over the second half
             of the histories, so every interneuron shares one isotropic threshold. Returns the new
-            theta_t. c histories (K, n_steps) are W.T @ y_hist for that RF's rows of y_hist (y_hist
+            theta_t. j histories (K, n_steps) are W.T @ y_hist for that RF's rows of y_hist (y_hist
             from run_simulation is already rectified); mu histories are run_simulation's (K, n_steps).
 
         `uniform` covariance target:
@@ -375,9 +375,9 @@ class V1Dynamics_Surround:
         overwrite is intentionally never a silent side effect.
         '''
         if circular_target:
-            half = c_cRF_hist.shape[1] // 2
-            resid_cRF = c_cRF_hist[:, half:] - mu_cRF_hist[:, half:]
-            resid_surround = c_surround_hist[:, half:] - mu_surround_hist[:, half:]
+            half = j_cRF_hist.shape[1] // 2
+            resid_cRF = j_cRF_hist[:, half:] - mu_cRF_hist[:, half:]
+            resid_surround = j_surround_hist[:, half:] - mu_surround_hist[:, half:]
             theta_t_before = self.theta_t.copy()
             self.theta_t = np.var(np.concatenate([resid_cRF, resid_surround], axis=1), axis=1)
             # Flatten to one scalar shared by every interneuron (isotropic target, i.e. the implied
@@ -441,7 +441,7 @@ class V1Dynamics_Surround:
         v_cRF = state[self._off_v_cRF:self._off_v_cRF+K]
         v_surround = state[self._off_v_surround:self._off_v_surround+K]
 
-        # Slow mean trackers of c (K each):
+        # Slow mean trackers of j (K each):
         mu_cRF = state[self._off_mu_cRF:self._off_mu_cRF+K]
         mu_surround = state[self._off_mu_surround:self._off_mu_surround+K]
 
@@ -452,7 +452,7 @@ class V1Dynamics_Surround:
         a_plus_cRF = self.half_wave_rectify(a_cRF, 1.0)
         a_plus_surround = self.half_wave_rectify(a_surround, 1.0)
         sqrt_y_plus = np.sqrt(y_plus)
-        # Eq. noise: every downstream term below (recurrent drive, normalization pool, c) reads
+        # Eq. noise: every downstream term below (recurrent drive, normalization pool, j) reads
         # the transmitted output; only the leak -y uses the membrane potential itself.
         if self.noise_kind != 'none' and self.noise_loc == 'output':
             y_plus, sqrt_y_plus = self.noisy_output(y, self._noise_eta)
@@ -468,33 +468,33 @@ class V1Dynamics_Surround:
         # At N_SETS=1 there is no surround block at all (y only holds the cRF's own N_RF
         # entries) - y[N_RF:2*N_RF] would otherwise silently come back empty and break every
         # broadcast below against the (always K-sized) mu_surround/v_surround/g_surround
-        # state. Treat the nonexistent surround as driven by zero input instead: c_surround = 0,
+        # state. Treat the nonexistent surround as driven by zero input instead: j_surround = 0,
         # so mu_surround and v_surround decay toward 0 from their (zero) initial state and stay
         # there, and g_surround's target term becomes the constant -theta_t/tau_g, clamped to
         # 0 by run_simulation's gains_nonneg floor - i.e. surround adaptation is genuinely inert,
         # matching the single-RF (no surround) model this represents.
-        # Eq. noise, loc='c': only the adaptation interneurons' input current reads the noisy output
-        sqrt_y_plus_c = sqrt_y_plus
-        if self.noise_kind != 'none' and self.noise_loc == 'c':
-            sqrt_y_plus_c = self.noisy_output(y, self._noise_eta)[1]
-        sqrt_y_plus_surround = sqrt_y_plus_c[N_RF:2*N_RF] if N_SETS >= 2 else np.zeros(N_RF)
+        # Eq. noise, loc='j': only the adaptation interneurons' input current reads the noisy output
+        sqrt_y_plus_j = sqrt_y_plus
+        if self.noise_kind != 'none' and self.noise_loc == 'j':
+            sqrt_y_plus_j = self.noisy_output(y, self._noise_eta)[1]
+        sqrt_y_plus_surround = sqrt_y_plus_j[N_RF:2*N_RF] if N_SETS >= 2 else np.zeros(N_RF)
 
-        # c = W_yv^T sqrt(y+): input current to the v interneurons (Eqs. dv, dg, dmu), computed
+        # j = W_yv^T sqrt(y+): input current to the v interneurons (Eqs. dv, dg, dmu), computed
         # once per evaluation from the current y. Surround uses the representative set 1.
-        c_cRF = self.frame.W.T @ sqrt_y_plus_c[:N_RF]
-        c_surround = self.frame.W.T @ sqrt_y_plus_surround
+        j_cRF = self.frame.W.T @ sqrt_y_plus_j[:N_RF]
+        j_surround = self.frame.W.T @ sqrt_y_plus_surround
 
-        # Eq. dmu: running mean of c (K per RF)
-        dmu_cRF_dt = (-mu_cRF + c_cRF) / self.tau_mu
-        dmu_surround_dt = (-mu_surround + c_surround) / self.tau_mu
+        # Eq. dmu: running mean of j (K per RF)
+        dmu_cRF_dt = (-mu_cRF + j_cRF) / self.tau_mu
+        dmu_surround_dt = (-mu_surround + j_surround) / self.tau_mu
 
-        # Eq. dg: gains track the instantaneous squared deviation of c from its mean
-        dg_cRF_dt = ((c_cRF - mu_cRF) ** 2 - theta_t) / self.tau_g
-        dg_surround_dt = ((c_surround - mu_surround) ** 2 - theta_t) / self.tau_g
+        # Eq. dg: gains track the instantaneous squared deviation of j from its mean
+        dg_cRF_dt = ((j_cRF - mu_cRF) ** 2 - theta_t) / self.tau_g
+        dg_surround_dt = ((j_surround - mu_surround) ** 2 - theta_t) / self.tau_g
 
-        # Eq. dv: v low-pass filters the gain-scaled input g * c
-        dv_cRF_dt = (-v_cRF + g_cRF * c_cRF) / self.tau_v
-        dv_surround_dt = (-v_surround + g_surround * c_surround) / self.tau_v
+        # Eq. dv: v low-pass filters the gain-scaled input g * j
+        dv_cRF_dt = (-v_cRF + g_cRF * j_cRF) / self.tau_v
+        dv_surround_dt = (-v_surround + g_surround * j_surround) / self.tau_v
 
         # Eq. dy: gain feedback W_yv v (gated by u+ below); g already enters through v
         cRF_gain_feedback = self.frame.W @ v_cRF

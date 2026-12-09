@@ -44,7 +44,7 @@ FRAME_PATH = os.path.join(REPO_ROOT, "data/frames/N13_mercedes_K182_Frame.csv")
 TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covariance_low_c.csv")
 TUNING_WIDTH = 0.75
 
-# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current c with
+# Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current j with
 # theta_t raised by 0.625 x the noise offset). None is the noise-free model.
 NOISE = DEFAULT_NOISE
 

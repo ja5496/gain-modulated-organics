@@ -214,9 +214,9 @@ def normative_targets(W, Z, w, R):
     form E[R^2 (w.n)^2] - E[R (w.n)]^2 computed separately (identity check).'''
     n_dir = Z / np.linalg.norm(Z, axis=0)
     Y = n_dir * R[None, :]
-    c = W.T @ Y
-    mu = c @ w
-    theta = ((c - mu[:, None]) ** 2) @ w
+    j = W.T @ Y
+    mu = j @ w
+    theta = ((j - mu[:, None]) ** 2) @ w
     proj = W.T @ n_dir
     theta_form = (proj ** 2 * R[None, :] ** 2) @ w - ((proj * R[None, :]) @ w) ** 2
     return theta, theta_form
@@ -404,8 +404,8 @@ def main(smoke=False):
         g_star = out[f'fit_g_{e}']
         zp_star = circuit_T(W, g_star) @ Zg
         y_star = np.maximum(zp_star / np.sqrt(SIGMA ** 2 + np.sum(zp_star ** 2, axis=0)), 0.0)
-        c = W.T @ y_star
-        th_sc = ((c - (c @ w)[:, None]) ** 2) @ w
+        j = W.T @ y_star
+        th_sc = ((j - (j @ w)[:, None]) ** 2) @ w
         out[f'theta_sc_{e}'] = th_sc
         out[f'active_{e}'] = g_star > 1e-6
         act = g_star > 1e-6

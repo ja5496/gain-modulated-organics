@@ -6,17 +6,17 @@ adaptor? Noise: Poisson spike-count noise on what the principal cells transmit
 (simulation.V1Dynamics_Surround.set_noise, Eq. noise), configured as in
 response_tools.configure_noise: Fano factor F = rho^2 * s_ref, so rho is the noise
 s.d. / mean per 1 ms bin of the most strongly driven cRF neuron, and optionally theta_t is raised
-by the noise variance of c under the reference ensemble (response_tools.noise_theta_offset).
+by the noise variance of j under the reference ensemble (response_tools.noise_theta_offset).
 
-  kind 'rate'       noise on the firing rate y+ = floor(y)^2; c reads sqrt of the noisy rate
-  kind 'sqrt_rate'  noise on floor(y) = sqrt(y+), the signal c reads directly
+  kind 'rate'       noise on the firing rate y+ = floor(y)^2; j reads sqrt of the noisy rate
+  kind 'sqrt_rate'  noise on floor(y) = sqrt(y+), the signal j reads directly
 
 For every configuration (CONFIGS) and adaptor (cRF only, surround only, cRF + surround), the
 adaptor of adapt_single_stimulus.py is held for TOTAL_MS from a zero state, in CHUNK_MS chunks.
 Gains and rectified y are recorded every RECORD_MS and the full adaptation state is kept at
 SNAPSHOT_MS (4.2 s is adapt_single_stimulus.ADAPTATION_DURATION; 0.4, 4 and 40 s are the durations
 of Fig. 2; 2.1 s is the duration Fig. 1 quotes). Over the last LATE_MS the time average of
-(c - mu)^2, with c as the gain pathway read it (noise included), is accumulated per frame
+(j - mu)^2, with j as the gain pathway read it (noise included), is accumulated per frame
 direction for the verification of Eq. dg's fixed point.
 
 Adaptation phases are then probed as in adapt_single_stimulus.py (online=False): noise-free
@@ -59,7 +59,7 @@ from simulation import Frame, V1Dynamics_Surround                       # noqa: 
 from stimuli import StimulusGenerator                                   # noqa: E402
 from tunings import V1Tunings                                           # noqa: E402
 from response_tools import (offline_gain_operator, get_response_offline,  # noqa: E402
-                            curve_peak_deg, to_steps, noisy_c_history, configure_noise)
+                            curve_peak_deg, to_steps, noisy_j_history, configure_noise)
 
 plt.style.use(os.path.join(REPO_ROOT, 'figures', 'paper.mplstyle'))
 
@@ -69,7 +69,7 @@ CHUNK_MS = 100.0                 # divides every snapshot time and is a whole nu
 RECORD_MS = 20.0
 SNAPSHOT_MS = [400.0, 2100.0, 4200.0, 40000.0]
 FIG_SNAPSHOTS_MS = [4200.0, 40000.0]
-LATE_MS = 10000.0                # window (at the end) for the time average of (c - mu)^2
+LATE_MS = 10000.0                # window (at the end) for the time average of (j - mu)^2
 ACTIVE_TOL = 1e-3                # a gain counts as active above this (adapt_single_stimulus.py's threshold)
 SEED = 0
 N_WORKERS = 3
@@ -189,9 +189,9 @@ def _adapt_job(args):
         if done + n_chunk > late_start:
             i0 = max(0, late_start - done)
             for rf_set, rf, mu in ((0, 'cRF', mu_c), (1, 'surround', mu_s)):
-                c = (noisy_c_history(dyn, y_hist, dyn.noise_eta_hist, rf_set) if noisy
+                j = (noisy_j_history(dyn, y_hist, dyn.noise_eta_hist, rf_set) if noisy
                      else W.T @ y_hist[rf_set * N_RF:(rf_set + 1) * N_RF])
-                late_sum[rf] += ((c[:, i0:] - mu[:, i0:]) ** 2).sum(axis=1)
+                late_sum[rf] += ((j[:, i0:] - mu[:, i0:]) ** 2).sum(axis=1)
             late_n += n_chunk - i0
             late_g['cRF'].append(g_c[:, i0:])
             late_g['surround'].append(g_s[:, i0:])
@@ -333,7 +333,7 @@ def summary_metrics(curves):
 
 def gain_checks(d, cfg_name, cond, late_ms):
     '''Verification of Eq. dg over the late window, for the adapted RF: active gains should hold
-    <(c - mu)^2> = theta_t (no drift); pinned gains (g = 0) should have <(c - mu)^2> <= theta_t.'''
+    <(j - mu)^2> = theta_t (no drift); pinned gains (g = 0) should have <(j - mu)^2> <= theta_t.'''
     key = f"{cfg_name}/{cond.replace(' ', '_')}"
     rf = ADAPTED_RF[cond]
     theta = d[f'{key}/theta_t']
@@ -543,11 +543,11 @@ def print_summary(summary, params):
             line = f"  {cond:24s} active {gc['n_active_4200']}/{gc['K']} at 4.2 s -> {gc['n_active_end']} at end; " \
                    f"mean g {gc['g_mean_end']:.4g}, max {gc['g_max_end']:.4g}"
             if 'active_ratio_median' in gc:
-                line += (f"; active <(c-mu)^2>/theta median {gc['active_ratio_median']:.3f} "
+                line += (f"; active <(j-mu)^2>/theta median {gc['active_ratio_median']:.3f} "
                          f"[5-95%: {gc['active_ratio_q05_q95'][0]:.3f}, {gc['active_ratio_q05_q95'][1]:.3f}], "
                          f"rel. drift {gc['active_rel_drift_median']:.3f}, rel. sd {gc['active_rel_std_median']:.3f}")
             if 'pinned_frac_resid2_below_theta' in gc:
-                line += f"; pinned with <(c-mu)^2> <= theta: {gc['pinned_frac_resid2_below_theta']:.2f}"
+                line += f"; pinned with <(j-mu)^2> <= theta: {gc['pinned_frac_resid2_below_theta']:.2f}"
             print(line)
         for snap in [f'{ms / 1000:g} s' for ms in params['snapshot_ms']]:
             m = s[snap]
@@ -561,7 +561,7 @@ def print_summary(summary, params):
 # steady state under the cRF adaptor is nonzero.
 # ==========================================================================
 
-STEADY_SETTLE_MS = 200.0    # gains frozen at 0, tau_mu shortened so mu settles onto <c>
+STEADY_SETTLE_MS = 200.0    # gains frozen at 0, tau_mu shortened so mu settles onto <j>
 STEADY_TAU_MU_SETTLE = 20.0
 STEADY_RUN_MS = 5000.0
 STEADY_CONFIGS = ['none', 'sqrt_rate_rho0.5', 'sqrt_rate_rho0.5_fixedtheta', 'rate_rho0.5',
@@ -569,7 +569,7 @@ STEADY_CONFIGS = ['none', 'sqrt_rate_rho0.5', 'sqrt_rate_rho0.5_fixedtheta', 'ra
 
 
 def steady_job(cfg):
-    '''cRF adaptor from the unadapted state with mu already at <c> (g = 0); then STEADY_RUN_MS of
+    '''cRF adaptor from the unadapted state with mu already at <j> (g = 0); then STEADY_RUN_MS of
     the full dynamics. Returns the cRF gain trajectory and late-window Eq. dg statistics.'''
     dyn, stim_gen = build_model()
     noisy = cfg['kind'] != 'none'
@@ -601,8 +601,8 @@ def steady_job(cfg):
         g_rec.append(out[5][:, rec_every - 1::rec_every])
         y_rec.append(out[0][:N_RF, rec_every - 1::rec_every])
         if done >= late_start:
-            c = noisy_c_history(dyn, out[0], dyn.noise_eta_hist, 0) if noisy else W.T @ out[0][:N_RF]
-            resid += ((c - out[9]) ** 2).sum(axis=1)
+            j = noisy_j_history(dyn, out[0], dyn.noise_eta_hist, 0) if noisy else W.T @ out[0][:N_RF]
+            resid += ((j - out[9]) ** 2).sum(axis=1)
             n_late += n_chunk
         dyn.noise_eta_hist.clear()
         done += n_chunk
@@ -648,10 +648,10 @@ def steady_state_check(out_dir):
                 f"mean g {r['g'][:, -1].mean():.4g}, max {r['g'][:, -1].max():.4g}, "
                 f"cRF rate at c=1 (cRF gains only) {r1 / r0:.3f} of unadapted")
         if active.any():
-            line += (f"; active <(c-mu)^2>/theta (last 2 s) median {np.median(ratio[active]):.3f} "
+            line += (f"; active <(j-mu)^2>/theta (last 2 s) median {np.median(ratio[active]):.3f} "
                      f"[{np.quantile(ratio[active], 0.05):.3f}, {np.quantile(ratio[active], 0.95):.3f}]")
         if (~active).any():
-            line += f"; pinned with <(c-mu)^2> <= theta: {np.mean(ratio[~active] <= 1):.2f}"
+            line += f"; pinned with <(j-mu)^2> <= theta: {np.mean(ratio[~active] <= 1):.2f}"
         print(line)
     axes[0].set_ylabel('Gain (cRF adaptor)')
     print('figure:', *save(fig, out_dir, 'fig_steady_state_check')[1:])

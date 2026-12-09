@@ -62,12 +62,12 @@ def frozen_derivatives(state, z_t, dyn, g_cRF, g_surround):
     a_plus = dyn.half_wave_rectify(a, 1.0)
     sqrt_y_plus = np.sqrt(y_plus)
 
-    # c = W_yv^T sqrt(y+) per RF (surround: representative set 1)
-    c_cRF = dyn.frame.W.T @ sqrt_y_plus[:N_RF]
-    c_surround = (dyn.frame.W.T @ sqrt_y_plus[N_RF:2*N_RF] if dyn.N_SETS >= 2
+    # j = W_yv^T sqrt(y+) per RF (surround: representative set 1)
+    j_cRF = dyn.frame.W.T @ sqrt_y_plus[:N_RF]
+    j_surround = (dyn.frame.W.T @ sqrt_y_plus[N_RF:2*N_RF] if dyn.N_SETS >= 2
                   else np.zeros(K))      # no surround set at N_SETS == 1
-    dv_cRF_dt = (-v_cRF + g_cRF * c_cRF) / dyn.tau_v                  # Eq. dv
-    dv_surround_dt = (-v_surround + g_surround * c_surround) / dyn.tau_v
+    dv_cRF_dt = (-v_cRF + g_cRF * j_cRF) / dyn.tau_v                  # Eq. dv
+    dv_surround_dt = (-v_surround + g_surround * j_surround) / dyn.tau_v
 
     cRF_gain_feedback = dyn.frame.W @ v_cRF                            # Eq. dy: W_yv v
     surround_gain_feedback = dyn.frame.W @ v_surround
@@ -179,8 +179,8 @@ def settled_surround_msg(dyn, stimulus, n_steps):
     return dyn._surround_msg(dyn.last_state)
 
 
-def noisy_c_history(dyn, y_hist, eta_bins, rf_set=0):
-    '''c = W_yv^T sqrt(y+)_hat that the gain pathway read during a run_simulation call (Eq. noise),
+def noisy_j_history(dyn, y_hist, eta_bins, rf_set=0):
+    '''j = W_yv^T sqrt(y+)_hat that the gain pathway read during a run_simulation call (Eq. noise),
     reconstructed from its rectified y_hist (N_TOT, n_steps) and the eta of every bin it drew
     (n_bins, N_TOT), for RF set rf_set (0 = cRF, 1 = representative surround set). Uses the
     end-of-step y rather than the RK4 substep states. Returns (K, n_steps).'''
@@ -194,10 +194,10 @@ def noisy_c_history(dyn, y_hist, eta_bins, rf_set=0):
 def noise_theta_offset(dyn, stim_gen, contrast=0.8, region='adapt CRF only', n_angles=13,
                        settle_ms=100.0, measure_ms=400.0):
     '''
-    Noise contribution to the marginal variance of c along every frame direction under the
+    Noise contribution to the marginal variance of j along every frame direction under the
     reference uniform ensemble, unadapted (g = 0): (K,). For each of n_angles evenly spaced
     orientations the grating is held for settle_ms + measure_ms with the gains at 0; with the
-    stimulus constant, the variance over time of the noisy c (cRF) in the measurement window is
+    stimulus constant, the variance over time of the noisy j (cRF) in the measurement window is
     all noise. The offset is its average over orientations, i.e. what the noise adds to
     theta_t = diag(W^T Sigma_target W) when Sigma_target is the response covariance under that
     ensemble. The defaults match the target files (data/target_covs: one RF, contrast 0.8).
@@ -207,25 +207,25 @@ def noise_theta_offset(dyn, stim_gen, contrast=0.8, region='adapt CRF only', n_a
     n_settle, n_measure = to_steps(settle_ms, dyn.dt), to_steps(measure_ms, dyn.dt)
     tau_g = dyn.tau_g
     dyn.tau_g = np.inf    # gains stay at their initial 0
-    var_c = []
+    var_j = []
     try:
         for theta in np.linspace(0, np.pi, n_angles, endpoint=False):
             z = stim_gen.oriented_drive(theta, contrast, region)
             n0 = len(dyn.noise_eta_hist)
             y_hist = dyn.run_simulation(np.broadcast_to(z[:, None], (z.size, n_settle + n_measure)))[0]
-            c = noisy_c_history(dyn, y_hist, dyn.noise_eta_hist[n0:], rf_set=0)
-            var_c.append(c[:, n_settle:].var(axis=1))
+            j = noisy_j_history(dyn, y_hist, dyn.noise_eta_hist[n0:], rf_set=0)
+            var_j.append(j[:, n_settle:].var(axis=1))
     finally:
         dyn.tau_g = tau_g
-    return np.mean(var_c, axis=0)
+    return np.mean(var_j, axis=0)
 
 
 # Model-wide default noise for the analysis scripts (Eq. noise; see docs/equations.md and
 # docs/methods_notes.md): Poisson counts on floor(y) in the adaptation interneurons' input current
-# c only (loc='c'), rho = 0.5 in 1 ms bins, with theta_t raised by theta_offset_scale (lambda) times
-# the noise variance of c under the reference ensemble. Scripts use it via configure_noise; set a
+# j only (loc='j'), rho = 0.5 in 1 ms bins, with theta_t raised by theta_offset_scale (lambda) times
+# the noise variance of j under the reference ensemble. Scripts use it via configure_noise; set a
 # script's NOISE to None for the noise-free model.
-DEFAULT_NOISE = dict(kind='sqrt_rate', loc='c', rho=0.5, bin_ms=1.0, seed=0, theta_offset_scale=0.625)
+DEFAULT_NOISE = dict(kind='sqrt_rate', loc='j', rho=0.5, bin_ms=1.0, seed=0, theta_offset_scale=0.625)
 NOISE_REF_THETA = np.pi / 2      # reference for rho: the cRF adaptor of adapt_single_stimulus.py
 NOISE_REF_CONTRAST = 1.0
 
@@ -246,7 +246,7 @@ def configure_noise(dyn, stim_gen, noise=DEFAULT_NOISE):
     theta_offset_scale=1.0), see DEFAULT_NOISE and V1Dynamics_Surround.set_noise.
     - Fano factor F = rho^2 * s_ref (noise_reference_signal): rho is the noise s.d. / mean of the most
       strongly driven cRF neuron per bin.
-    - theta_t += theta_offset_scale * offset, offset = noise variance of c under the reference
+    - theta_t += theta_offset_scale * offset, offset = noise variance of j under the reference
       ensemble (noise_theta_offset, drawn with seed + 1 so it is independent of the run's noise);
       theta_offset_scale = 1 makes the target the reference-ensemble covariance with the noise
       included, 0 leaves theta_t unchanged.
