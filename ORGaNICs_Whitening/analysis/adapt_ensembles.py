@@ -20,17 +20,17 @@ Methodology:
    final gains frozen, probed on a 0.5 deg orientation grid. Tuning shifts compare each cRF
    neuron's preferred orientation (Gaussian fit on the orientation circle) after biased vs.
    uniform adaptation.
-   The tuning-curve figure repeats this over SEEDS (each seed sets the stimulus sequence and the
-   noise) for two adaptor sizes: small (cRF-only gratings) and large (full-field gratings), each
-   probed with stimuli of its own size. Large-adaptor responses are also read in-stream
-   (tuning_curves). Curves and shifts are shown as mean +- SEM across seeds.
+   The tuning-curve figure repeats this over SEEDS (each seed sets the frame W_yv, with theta_t
+   recalibrated to it, the stimulus sequence and the noise) for two adaptor sizes: small (cRF-only
+   gratings, read at steady state with stimuli of the same size) and large (full-field gratings,
+   read in-stream with tuning_curves). Curves and shifts are shown as mean +- SEM across seeds.
 3. 1st- and 2nd-order equalization use the cRF responses actually produced during biased
    adaptation (mean firing rates and covariance), read at each presentation's last timestep like
    the tuning curves, over consecutive STATS_WINDOW-ms windows of the run. The input covariance uses the smallest stimulus set with exactly the ensemble's
    distribution (minimal_ensemble).
 4. Figures: a subset of g_cRF vs time; stimulus covariance vs gain-implied factorizations;
-   ensemble histograms + biased-adapted tuning curves and tuning shifts (small/large adaptors,
-   steady-state/in-stream, across SEEDS); input covariance, tuning repulsion (offline) and
+   ensemble histograms + biased-adapted tuning curves and tuning shifts (small adaptors at steady
+   state, large adaptors in-stream, across SEEDS); input covariance, tuning repulsion (offline) and
    1st/2nd-order equalization vs time.
 '''
 
@@ -44,6 +44,7 @@ import matplotlib
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
 from simulation import Frame, V1Dynamics_Surround
+import frame as frame_builder   # builds (seeded) overcomplete frames; simulation.Frame only loads them
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from response_tools import (get_response_offline, offline_gain_operator, settled_surround_msg, to_steps,
@@ -75,7 +76,8 @@ TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covar
 # theta_t raised by 0.625 x the noise offset). None is the noise-free model.
 NOISE = DEFAULT_NOISE
 STIMULUS_SEED = 0               # seeds the random stimulus ensembles (np.random)
-SEEDS = range(10)               # tuning-curve figure: seed s sets the stimulus ensembles (np.random) and the noise
+SEEDS = range(10)               # tuning-curve figure: seed s sets the frame, the stimulus ensembles (np.random) and the noise
+SEED_FRAME_K = 182              # per-seed frames: greedy Mercedes (frame.Frame 'mercedes'), the type and size of FRAME_PATH
 RESULTS_DIR = os.path.join(REPO_ROOT, "results/adapt_ensembles")
 
 ENSEMBLE_CONTRAST    = 0.8       # contrast of the adaptation ensembles (baseline & adaptor)
@@ -332,10 +334,37 @@ def offline_tuning_curves(dyn, stim_gen, cond, g_cRF, g_surround, probe_rad, ret
     return rates
 
 
-def multi_seed_tuning(dyn, stim_gen, seeds, probe_rad, noise_cfg=None, surround_msg_baseline=0.0):
+def seed_dynamics(tunings, stim_gen, seed):
     '''
-    For each seed and each condition of SIZE_CONDS, adapts from zero (run_adaptation_phase) with
-    np.random (the stimulus ensemble) and the noise generator both seeded with seed, and keeps
+    V1Dynamics_Surround on a frame drawn with seed: a greedy Mercedes frame (frame.Frame
+    'mercedes', N_RF x SEED_FRAME_K, the construction and size of FRAME_PATH's frame), with
+    np.random seeded with seed just for the frame. Then set up exactly like the main script:
+    theta_t calibrated from TARGET_COV_PATH (it depends on the frame), noise configured (NOISE,
+    theta_t offset included), the surround's baseline signal settled, and SURROUND_DELAY set.
+
+    Returns (dyn, noise_cfg or None, surround_msg_baseline).
+    '''
+    np.random.seed(seed)
+    seed_frame = frame_builder.Frame(dim=N_RF, frame_type='mercedes', K=SEED_FRAME_K)
+    dyn = V1Dynamics_Surround(tunings, seed_frame, dt=DT, N_RF=N_RF, N_SETS=N_SETS,
+                              target_covariance_path=TARGET_COV_PATH, gains_nonneg=True)
+    dyn.calibrate_theta_t(C_zz_uniform=dyn.uniform_target_covariance, uniform_target=True)
+    noise_cfg = None
+    if NOISE is not None:
+        noise_cfg = configure_noise(dyn, stim_gen, NOISE)
+        noise_cfg['bin_ms'] = NOISE.get('bin_ms', 1.0)
+    flat = stim_gen.oriented_drive(0.0, 0.0, 'no adaptation')
+    surround_msg_baseline = settled_surround_msg(dyn, flat, BASELINE_SETTLE_STEPS)
+    dyn.set_surround_delay(SURROUND_DELAY)
+    return dyn, noise_cfg, surround_msg_baseline
+
+
+def multi_seed_tuning(tunings, stim_gen, seeds, probe_rad):
+    '''
+    For each seed, builds the dynamics on a frame drawn with that seed (seed_dynamics); then, for
+    each condition of SIZE_CONDS, adapts from zero (run_adaptation_phase) with np.random (the
+    stimulus ensemble) and the noise generator both seeded with seed (so the stimuli don't depend
+    on the frame draw), and keeps
     - 'steady': offline cRF tuning curves at probe_rad (offline_tuning_curves, final gains frozen)
     - 'stream': in-stream cRF tuning curves (tuning_curves: 2nd half of the run, at the
       num_angles presented orientations), as firing rates
@@ -343,17 +372,22 @@ def multi_seed_tuning(dyn, stim_gen, seeds, probe_rad, noise_cfg=None, surround_
     - 'g_cRF', 'g_surround': final gains (K,)
     - 'z_prime_min': min over neurons and probes of z' (offline validity needs z' >= 0) and
       'z_prime_n_neg': number of negative z' entries among the cRF neurons.
-    noise_cfg: configure_noise's return value (None: noise-free), re-seeded per run with the same
-    Fano factor. Only these summaries are kept between runs (each run's history is ~0.5 GB).
+    The noise generator is re-seeded per run with the Fano factor configure_noise set. Only these
+    summaries are kept between runs (each run's history is ~0.5 GB).
 
-    Returns {cond: {'steady': (S, N_RF, n_probes), 'stream': (S, N_RF, num_angles),
-    'n_active': (S,), 'g_cRF', 'g_surround': (S, K), 'z_prime_min', 'z_prime_n_neg': (S,)}}.
+    Returns ({cond: {'steady': (S, N_RF, n_probes), 'stream': (S, N_RF, num_angles),
+    'n_active': (S,), 'g_cRF', 'g_surround': (S, K), 'z_prime_min', 'z_prime_n_neg': (S,)}},
+    {'W': (S, N_RF, K) frames, 'theta_t': (S, K)}).
     '''
     conds = [c for pair in SIZE_CONDS.values() for c in pair]
     out = {c: dict(steady=[], stream=[], n_active=[], g_cRF=[], g_surround=[], z_prime_min=[],
                    z_prime_n_neg=[]) for c in conds}
+    frames = dict(W=[], theta_t=[])
     for seed in seeds:
         print(f"  seed {seed}")
+        dyn, noise_cfg, surround_msg_baseline = seed_dynamics(tunings, stim_gen, seed)
+        frames['W'].append(dyn.frame.W.copy())
+        frames['theta_t'].append(dyn.theta_t.copy())
         for cond in conds:
             np.random.seed(seed)
             if noise_cfg is not None:
@@ -379,7 +413,8 @@ def multi_seed_tuning(dyn, stim_gen, seeds, probe_rad, noise_cfg=None, surround_
             g = np.concatenate([g_cRF, g_surround]) if ADAPT_LOCATION_FOR_COND[cond] == 'adapt CRF and surround' else g_cRF
             out[cond]['n_active'].append(int(np.sum(g > 1e-3)))
             del run, history
-    return {c: {k: np.array(v) for k, v in d.items()} for c, d in out.items()}
+    return ({c: {k: np.array(v) for k, v in d.items()} for c, d in out.items()},
+            {k: np.array(v) for k, v in frames.items()})
 
 
 def tuning_summary(curves_uniform, curves_biased, angles_deg, adaptor_deg, neuron_preferences):
@@ -566,7 +601,7 @@ if __name__ == "__main__":
     # ==========================================================================
     # Ensemble histograms (seed STIMULUS_SEED's small-adaptor runs) and, across SEEDS, biased-adapted
     # cRF tuning curves normalized to the uniform-adapted peaks plus tuning shifts, for small
-    # adaptors (steady-state) and large adaptors (during adaptation and steady-state). All
+    # adaptors (steady-state) and large adaptors (during adaptation). All
     # orientation axes are relative to the adaptor.
     # ==========================================================================
     N_BINS = N_RF
@@ -585,14 +620,14 @@ if __name__ == "__main__":
     offline_uniform = offline_tuning(UNIFORM_COND)   # (N_RF, len(x_axis)), cRF neurons in order
     offline_biased  = offline_tuning(BIASED_COND)
 
-    print(f"Adapting across seeds {list(SEEDS)} (small and large adaptors, uniform and biased)...")
+    print(f"Adapting across seeds {list(SEEDS)} (per-seed frame; small and large adaptors, uniform and biased)...")
     # The last x_axis point repeats the first orientation (+-90 deg), so it is left out of the
     # seeds' probes and fits.
     fit_deg = (x_axis[:-1] + adaptor_deg) % 180
-    seed_runs = multi_seed_tuning(dyn, stim_gen, SEEDS, np.radians(fit_deg), noise_cfg, surround_msg_baseline)
-    TC_COLUMNS = (('small', 'steady', "Small, steady-state"),
-                  ('large', 'stream', "Large, during adaptation"),
-                  ('large', 'steady', "Large, steady-state"))
+    seed_runs, seed_frames = multi_seed_tuning(tunings, stim_gen, SEEDS, np.radians(fit_deg))
+    # Small adaptors read at steady state (frozen gains), large adaptors during adaptation
+    TC_COLUMNS = (('small', 'steady', "cRF-only"),
+                  ('large', 'stream', "cRF and Surround"))
     tc_stats = {}
     for size, readout, _ in TC_COLUMNS:
         cond_u, cond_b = SIZE_CONDS[size]
@@ -601,8 +636,9 @@ if __name__ == "__main__":
                                                  angles, adaptor_deg, tunings.theta)
         st = tc_stats[size, readout]
         at = np.argmin(np.abs(st['pref']))   # neuron preferring the adaptor
-        print(f"  {size}, {readout}: adaptor-preferring neuron's normalized peak "
-              f"{st['norm_mean'][at].max():.3f} +- {st['norm_sem'][at].max():.3f}; tuning shifts (deg) "
+        x0 = np.argmin(np.abs(st['x']))      # the adaptor's orientation
+        print(f"  {size}, {readout}: adaptor-preferring neuron at the adaptor "
+              f"{st['norm_mean'][at, x0]:.3f} +- {st['norm_sem'][at, x0]:.3f}; tuning shifts (deg) "
               + ", ".join(f"{m:+.2f}+-{e:.2f}" for m, e in
                           zip(st['shift_mean'][np.argsort(st['pref'])], st['shift_sem'][np.argsort(st['pref'])])))
     for cond, d in seed_runs.items():
@@ -612,6 +648,7 @@ if __name__ == "__main__":
     np.savez(os.path.join(RESULTS_DIR, "multi_seed_tuning.npz"),
              seeds=np.array(list(SEEDS)), probe_deg=fit_deg, stream_deg=stim_deg, adaptor_deg=adaptor_deg,
              neuron_preferences_deg=np.degrees(tunings.theta),
+             frame_W=seed_frames['W'], theta_t=seed_frames['theta_t'],
              **{f"{cond}|{key}": val for cond, d in seed_runs.items() for key, val in d.items()})
     with open(os.path.join(RESULTS_DIR, "multi_seed_tuning.json"), "w") as f:
         json.dump(dict(
@@ -620,7 +657,8 @@ if __name__ == "__main__":
             size_conds=SIZE_CONDS, routing={c: ADAPT_LOCATION_FOR_COND[c] for p in SIZE_CONDS.values() for c in p},
             dt=DT, adaptation_duration_ms=ADAPTATION_DURATION, stimulus_duration_ms=STIMULUS_DURATION,
             surround_delay_ms=SURROUND_DELAY, ensemble_contrast=ENSEMBLE_CONTRAST, probe_contrast=PROBE_CONTRAST,
-            tuning_width=TUNING_WIDTH, frame=os.path.basename(FRAME_PATH),
+            tuning_width=TUNING_WIDTH,
+            frame=f"per seed: frame.Frame(dim={N_RF}, frame_type='mercedes', K={SEED_FRAME_K}) after np.random.seed(seed)",
             target_cov=os.path.basename(TARGET_COV_PATH), noise=NOISE), f, indent=2)
     print(f"  saved {os.path.join(RESULTS_DIR, 'multi_seed_tuning.npz')} (+ .json)")
 
@@ -635,7 +673,7 @@ if __name__ == "__main__":
 
     blue_colors = plt.cm.Blues(np.linspace(0.2, 1.0, N_BINS))
 
-    fig_tc, axes_tc = plt.subplots(2, 4, figsize=(17.5, 7.5))
+    fig_tc, axes_tc = plt.subplots(2, 3, figsize=(13.5, 7.5))
     ax_uni_hist, ax_bias_hist = axes_tc[:, 0]
 
     ax_uni_hist.hist(uni_angles_rel, bins=bins_hist, weights=weights_uni, color='black', rwidth=0.9)
@@ -646,7 +684,13 @@ if __name__ == "__main__":
         ax.set_ylim(0, hist_ymax)
         ax.set_yticks([])
         ax.spines['left'].set_visible(False)
-    ax_uni_hist.set_title("Ensembles", fontsize=16)
+
+    def column_title(ax, text):
+        '''Bold column title above the panel letter (axes titles hold the letters).'''
+        ax.text(0.5, 1.2, text, transform=ax.transAxes, ha='center', va='bottom',
+                fontsize=20, fontweight='bold')
+
+    column_title(ax_uni_hist, "Ensembles")
 
     for j, (size, readout, title) in enumerate(TC_COLUMNS, start=1):
         st = tc_stats[size, readout]
@@ -656,7 +700,7 @@ if __name__ == "__main__":
             m, e = st['norm_mean'][i], st['norm_sem'][i]
             ax_tc.fill_between(st['x'], m - e, m + e, color=blue_colors[i], alpha=0.3, linewidth=0)
             ax_tc.plot(st['x'], m, color=blue_colors[i], linewidth=2.0, marker=marker, markersize=3)
-        ax_tc.set_title(title, fontsize=16)
+        column_title(ax_tc, title)
 
         order = np.argsort(st['pref'])   # connect neighbours in preference order
         ax_sh.plot(st['pref'][order], st['shift_mean'][order],
@@ -665,11 +709,11 @@ if __name__ == "__main__":
                        markersize=7, elinewidth=1.5, capsize=3, zorder=3)
         ax_sh.set_xlabel("Neuron preference (°)", fontsize=18)
 
-    # Shared y-scale within each row of curves, so the three columns are directly comparable
+    # Shared y-scale within each row of curves, so the columns are directly comparable
     for row in (0, 1):
-        lims = np.array([axes_tc[row, j].get_ylim() for j in (1, 2, 3)])
+        lims = np.array([axes_tc[row, j].get_ylim() for j in (1, 2)])
         lo, hi = lims[:, 0].min(), lims[:, 1].max()
-        for j in (1, 2, 3):
+        for j in (1, 2):
             axes_tc[row, j].set_ylim(lo, hi)
             if row == 0:
                 axes_tc[row, j].set_yticks([0, 1])
@@ -691,8 +735,8 @@ if __name__ == "__main__":
         ax.spines['left'].set_linewidth(1.8)
         ax.spines['bottom'].set_linewidth(1.8)
         ax.tick_params(axis='both', width=1.8, length=5)
-    panel_letters(fig_tc, axes_tc.ravel(), 'abcdefgh',
-                  x=(-0.04, -0.2, -0.2, -0.2, -0.04, -0.2, -0.2, -0.2))   # histograms have no y-axis
+    panel_letters(fig_tc, axes_tc.ravel(), 'abcdef',
+                  x=(-0.04, -0.2, -0.2, -0.04, -0.2, -0.2))   # histograms have no y-axis
     fig_tc.tight_layout()
 
     # ==========================================================================
@@ -767,7 +811,7 @@ if __name__ == "__main__":
         ax.spines['left'].set_linewidth(1.8)
         ax.spines['bottom'].set_linewidth(1.8)
         ax.tick_params(axis='both', labelsize=16, width=1.8, length=5)
-    panel_letters(fig_eq, (ax_cov_in, ax_shift, ax_eq1, ax_eq2), 'ijkl')
+    panel_letters(fig_eq, (ax_cov_in, ax_shift, ax_eq1, ax_eq2), 'ghij')
     fig_eq.tight_layout()
 
     plt.show()
