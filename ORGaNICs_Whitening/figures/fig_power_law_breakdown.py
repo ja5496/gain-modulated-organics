@@ -65,7 +65,7 @@ def draw_row(ax_a, ax_b, ax_c, p, no_norm, curves, x, y, beta, labels, colors, s
     ax_a.yaxis.set_minor_locator(NullLocator())
     ax_a.yaxis.set_major_formatter(ScalarFormatter())
     ax_a.set_xlabel('Stimulus probability $p$')
-    ax_a.set_ylabel(r'$R(p)\,/\,R(p_\max)$')
+    ax_a.set_ylabel('Adapted, normalized\nresponse')
 
     # b: power-law test
     ax_b.axhline(0, color=COLORS['reference'], lw=0.4, zorder=0)
@@ -76,8 +76,8 @@ def draw_row(ax_a, ax_b, ax_c, p, no_norm, curves, x, y, beta, labels, colors, s
         ax_b.scatter(x, y[i], s=5, color=colors[i], edgecolors='0.3', linewidths=0.2, zorder=3)
     ax_b.xaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, integer=True, symmetric=True))
     ax_b.yaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, steps=[1, 2, 2.5, 5, 10]))
-    ax_b.set_xlabel(r'$\log_{10}[p_X/p_Y]$')
-    ax_b.set_ylabel(r'$\log_{10}[R_X/R_Y]$')
+    ax_b.set_xlabel('Probability ratio\n$\\log_{10}(p_X/p_Y)$')
+    ax_b.set_ylabel('Response ratio\n$\\log_{10}(R_X/R_Y)$')
 
     # c: how much of the power law survives
     ax_c.plot(summary[:, 0], summary[:, 1], color='black', lw=1.0, zorder=2, label=r'$B_\mathrm{after}/B_\mathrm{before}$')

@@ -60,8 +60,8 @@ def power_law_panel(ax, x, y, color, xlim, ylim):
     ax.set_ylim(ylim)
     ax.xaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, integer=True, symmetric=True))   # decades
     ax.yaxis.set_major_locator(MaxNLocator(nbins=MAX_TICKS - 1, steps=[1, 2, 2.5, 5, 10]))
-    ax.set_xlabel(r'$\log_{10}[p_X/p_Y]$')
-    ax.set_ylabel(r'$\log_{10}[R_X/R_Y]$')
+    ax.set_xlabel('Probability ratio\n$\\log_{10}(p_X/p_Y)$')
+    ax.set_ylabel('Response ratio\n$\\log_{10}(R_X/R_Y)$')
 
 
 def draw(d):
