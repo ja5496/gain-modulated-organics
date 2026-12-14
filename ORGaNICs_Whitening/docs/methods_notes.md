@@ -727,3 +727,110 @@ Results are reported as mean ± SEM (ddof = 1) across seeds. The other figures i
 - `tests/test_adapt_ensembles.py` checks that the unstimulated region's $g, v, \mu$ are zeroed.
 
 Skipped: covariance matching $(c-\mu)^2 \approx \theta_t$ and Jacobian stability (no dynamics changed).
+
+## Alternative noise model: Pal et al. (2026) intrinsic circuit noise (`ORGANICS_NOISE=pal`)
+
+Code: `simulation.py` (`V1Dynamics_Surround.set_pal_noise`, `_advance_pal_noise`, `j_of_state`, the
+`'pal'` branches of `_derivatives`, `_surround_msg`, `run_simulation`), `analysis/response_tools.py`
+(`PAL_NOISE`, `configure_pal_noise`, `reseed_noise`, `selected_noise`). Tests: `tests/test_pal_noise.py`.
+Outputs: `results/pal_noise/` (figures, `.npz` + `.json` per script), `results/adapt_ensembles_pal/`,
+`results/power_law_pal/`. Commit 12c3952 (runs; 1db8a54 changes only docs/docstring and adds tests).
+
+Purpose: test whether the manuscript's simulation figures (Figs. 1–4) depend on the ad hoc Poisson noise
+in the adaptation current $\boldsymbol{j}$ (Eq. noise), by replacing it with the noise model of Pal et al.
+(eLife 2026, Appendix 1, Eqs. 72–73) [CITATION NEEDED], transcribed from their paper and code.
+
+### Equations implemented
+
+Synaptic noise on every membrane potential $X \in \{\boldsymbol{y},\boldsymbol{u},\boldsymbol{a},\boldsymbol{v}\}$
+(Eq. noise_syn), and rate-proportional noise on every firing rate read downstream (Eq. noise_rate):
+
+$$
+\tau_X\frac{d\boldsymbol{X}}{dt} = (\cdots) + \boldsymbol{f}_X,\qquad
+d\boldsymbol{f}_X = -\frac{\boldsymbol{f}_X}{\tau_f}dt + \frac{\sigma_f}{\sqrt{\tau_f}}d\boldsymbol{W},
+\qquad
+\widehat{\boldsymbol{x}^+} = \lfloor \boldsymbol{x}^+ + \boldsymbol{r}_x\rfloor,\quad
+d\boldsymbol{r}_x = -\frac{\boldsymbol{r}_x}{\tau_r}dt + \sigma_r\sqrt{\frac{\boldsymbol{x}^+}{\tau_r}}\,d\boldsymbol{W},
+$$
+
+so $\operatorname{Var} f = \sigma_f^2/2$ and $\operatorname{Var} r_x = \sigma_r^2 x^+/2$; $\boldsymbol{j} = \boldsymbol{W}_{yv}^\top\sqrt{\widehat{\boldsymbol{y}^+}}$.
+No other change to Eqs. dy–dmu. Target as for the Poisson model:
+$\theta_{t,k} = \boldsymbol{w}_k^\top\boldsymbol{\Sigma}_\text{target}\boldsymbol{w}_k + \lambda\delta_k$, with $\delta_k$ re-measured for this
+noise (variance over time of $j_k$, cRF, $g = 0$, 13 single-RF gratings at $c = 0.8$, 100 ms settle + 400 ms
+measure each, noise seed 1). Mapping choices and the omitted Gaussian-rectified factor: `docs/equations.md`,
+note 9.
+
+### Parameters
+
+| Parameter | Value | Source |
+|---|---|---|
+| $\sigma_f$, $\tau_f$ | 0.01, 1 ms | Pal et al., Appendix 1–table 3; `configs/config.yaml` |
+| $\sigma_r$, $\tau_r$ | 0.001, 1 ms | `noise_firing_rate`, `tau_x` in their code |
+| $\lambda$ (`theta_offset_scale`) | 0.625 | unchanged from the Poisson model |
+| $\boldsymbol{\delta}$ (CSV frame) | mean $4.79\times10^{-4}$ (range 4.41–5.37 $\times10^{-4}$) | measured; Poisson model: 0.0172 |
+| Seeds | noise 0 (runs), 1 (calibration of $\boldsymbol\delta$); per-seed $s$ in Fig. 3 | |
+| Everything else | as in the Poisson runs (same scripts, targets, protocols, $\Delta t$) | |
+
+$\lambda\boldsymbol\delta$ is 7% of mean $\theta_t$ with the `mid_c` target (Figs. 1, 4) and 32% with `low_c`
+(Figs. 2, 3); for the Poisson model it was 71% and 94%.
+
+### Integration
+
+Fixed-step RK4, $\Delta t = 0.1$ ms; $\boldsymbol f$, $\boldsymbol r$ and the stimulus are held within each step,
+and $\boldsymbol f$, $\boldsymbol r$ are advanced between steps with the exact OU update ($\boldsymbol r$'s amplitude at the
+end-of-step rate). Gain clamp after each step. Probes are noise-free closed-form fixed points with
+gains frozen, as before.
+
+### Verification (model-verifier, `tests/test_pal_noise.py`, 17 tests pass)
+
+- Right-hand side matches an independent per-neuron implementation to $10^{-11}$ (surround delay 0 and
+  0.5 ms, uniform and random block-structured $\boldsymbol N$, clipped noisy rates); $\sigma_f = \sigma_r = 0$
+  is bit-identical to the noise-free model; the noise-free and Poisson paths are bit-identical to the
+  code before this change.
+- OU statistics: $\operatorname{Var} f/(\sigma_f^2/2) = 0.998 \pm 0.002$, autocorrelation within 0.001 of
+  $e^{-s/\tau_f}$; $\operatorname{Var} r/(\sigma_r^2 x^+/2) = 0.998 \pm 0.002$.
+- Linearized (Lyapunov) covariance of the fast subsystem ($\boldsymbol y,\boldsymbol u,\boldsymbol a,\boldsymbol v$, $g = 0$ frozen,
+  augmented with $\boldsymbol f$ as in Pal et al.) vs. simulation: $\operatorname{Var} y$ sim/theory
+  $1.005 \pm 0.006$ ($\Delta t = 0.1$ ms, 20 s), $0.997 \pm 0.009$ ($\Delta t = 0.05$ ms); $u$ 1.000, $a$ 1.002.
+  The Jacobian is stable (slowest mode 10 ms, fastest 0.23 ms). Bias from holding $\boldsymbol f$ per step:
+  +0.13% at 0.1 ms, $O(\Delta t^2)$.
+- $g \ge 0$ at every step; chunked runs and reseeding reproduce runs bit-for-bit; the $\boldsymbol\theta_t$ offset
+  matches an independent recomputation to $4\times10^{-16}$.
+- Not verified: the rate noise against linear theory (multiplicative); the representative-copy
+  approximation for the surround's $u, a, v$ under noise.
+
+### Gain adaptation under this noise (check 4 of CLAUDE.md, partial)
+
+Single cRF adaptor (90°, $c = 1$, `low_c` target, 10 s, CSV frame): mean $g$ 0.042 (1 s), 0.057 (5 s), 0.061
+(10 s); 161/182 gains positive; $\langle(j-\mu)^2\rangle/\theta_t$ over 5–10 s, median over positive gains, 1.69
+(not 1): the gains have not converged and are still rising. With `mid_c`, 2 s: ratio 2.14.
+Fig. 2 protocol (`low_c`, 40 s): cRF adaptor, mean $g_\text{cRF}$ 0.027, 0.056, 0.082 at 0.4, 4, 40 s,
+still rising; the surround, which saw only the flat baseline, also adapts (mean $g$ 0.016, 104/182
+positive at 40 s), whereas under Poisson noise its gains drift to 0. Full-field adaptor: gains rise to
+4 s (mean 0.021) then fall (0.0065, 44/182 positive at 40 s).
+Interpretation (flagged, not tested): additive membrane noise is not rate-proportional, so its variance
+in $\boldsymbol j$ is nearly stimulus-independent, and adaptation lowers $u^+$, which amplifies membrane noise
+in $\boldsymbol y$ (effective gain $\sim 1/u^+$); the feedback through $\boldsymbol v$ ($\tau_v = 10$ ms) is too slow to suppress
+noise with a 1-ms correlation time. So the noise can hold gains above 0 wherever it exceeds $\theta_t$,
+whatever the stimulus.
+
+### Results (single noise seed except Fig. 3)
+
+| | Poisson (manuscript) | Pal et al. noise |
+|---|---|---|
+| Fig. 1: cRF rate at $c = 1$ rel. unadapted, cRF / surround / both adapted | 0.18 / 1.80 / 0.99 | 0.23 / 1.82 / 0.98 |
+| Fig. 1: flank shift, surround / cRF adaptor | +4.15° / −3.97° | +3.88° / −3.25° |
+| Fig. 1: active gains (cRF / surround / both) | 118 / 62 / 39 | 107 / 77 / 65 |
+| Fig. 2: flank shift, cRF adaptor, 0.4 / 4 / 40 s | repulsion growing with duration | +3.41 / +4.85 / +3.34° (repulsion) |
+| Fig. 2: flank shift, full-field adaptor, 0.4 / 4 / 40 s | suppression, then attraction | −1.16 / −2.70 / −1.50° (attraction) |
+| Fig. 3: adaptor-preferring neuron at adaptor, small / large (n = 10) | 0.914 ± 0.013 / 0.887 ± 0.014 | 0.944 ± 0.010 / 0.910 ± 0.020 |
+| Fig. 3: largest repulsion, small adaptor | ~2° | 1.84 ± 0.07° (pref −28°), 1.78 ± 0.15° (+28°) |
+| Fig. 3: active gains, small / large | 173 / 225 (uniform) | 182 / 364 (all) |
+| Fig. 4b: power law, all points | B = −0.145, $R^2$ = 0.853 | B = −0.137, $R^2$ = 0.803 |
+| Fig. 4b: $\lvert\log_{10}$ ratio$\rvert \le 1$ | B = −0.166, $R^2$ = 0.766 | B = −0.148, $R^2$ = 0.493 |
+
+Fig. 4c (firing-rate homeostasis) is noise-free and unchanged (B = −0.227, $R^2$ = 0.903).
+Fig. 2 differs from the manuscript text in two places: under the cRF adaptor the repulsion peaks at
+4 s and falls at 40 s (suppression keeps deepening), and under the full-field adaptor attraction is
+already present at 0.4 s rather than only suppression. Negative $z'$ entries (Fig. 3 offline
+probes): mean 8–37, max 114 of 4680 per run, min $z' = -0.0047$ (Poisson: 6–44, 130, −0.0075).
