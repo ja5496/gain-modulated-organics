@@ -182,3 +182,7 @@ def test_invalid_baselines_are_rejected():
     # the one-way delay still accepts the (N_RF,) surround -> cRF baseline
     dyn.set_surround_delay(1.0, symmetric=False)
     run(dyn, z, surround_msg_baseline=np.zeros(N_RF))
+    # continuing a one-way delay line under the symmetric delay is refused (it has no cRF -> surround line)
+    dyn.set_surround_delay(1.0, symmetric=True)
+    with pytest.raises(AssertionError):
+        run(dyn, z, surround_msg_baseline='continue')

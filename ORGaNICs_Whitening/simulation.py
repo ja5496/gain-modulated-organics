@@ -776,6 +776,10 @@ class V1Dynamics_Surround:
                 tail = getattr(self, 'delay_tail', None)
                 assert tail is not None and tail.shape == (2, N_RF, n_lag), (
                     "surround_msg_baseline='continue' needs a previous run_simulation call with the same delay")
+                # a one-way run leaves no cRF -> surround line to continue (its row 1 is zeros)
+                assert self._delay_tail_symmetric == delay_cRF, (
+                    "surround_msg_baseline='continue' needs the previous call to use the same delay mode "
+                    "(symmetric / one-way)")
         else:
             base = np.asarray(surround_msg_baseline, dtype=float)
             if base.ndim == 2:
@@ -876,6 +880,7 @@ class V1Dynamics_Surround:
             self.delay_tail = np.concatenate([before, msgs], axis=2)[:, :, -n_lag:].copy()
         else:
             self.delay_tail = None
+        self._delay_tail_symmetric = delay_cRF
         self.last_state = state.copy()
         return (y_hist, u_cRF_hist, u_surround_hist, a_cRF_hist, a_surround_hist,
                 g_cRF_hist, g_surround_hist, v_cRF_hist, v_surround_hist,

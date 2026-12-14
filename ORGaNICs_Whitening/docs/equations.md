@@ -72,7 +72,7 @@ $$
 $$
 \tau_u \frac{du_i}{dt} = -u_i + \left(\frac{\sigma}{2}\right)^2 + \sum_{m \in S} N_{im}\, q_m(t) + \sum_{m \in C} N_{im}\, q_m(t-\Delta), \qquad i \in S
 $$
-Contributions among the surround sets are not delayed. $\Delta = 0$ is Eq. du. All adaptation simulations use $\Delta = 40$ ms (`response_tools.SURROUND_DELAY`). Before $t = \Delta$ the delayed terms are held at their values in the blank-screen steady state, or at 0 when a run starts from the zero state.
+Contributions among the surround sets are not delayed. $\Delta = 0$ is Eq. du. All adaptation simulations use $\Delta = 40$ ms (`response_tools.SURROUND_DELAY`). Before $t = \Delta$ the delayed terms are held at a baseline. The adaptation runs start from the zero state ($\boldsymbol{y} = \boldsymbol{u} = \boldsymbol{a} = 0$) but use the cross terms of the blank-screen steady state as the baseline (`response_tools.start_surround_delay`, the convention Figs. 2 and 3 already used), so for the first $\Delta$ the delayed terms describe a settled network while the circuit itself starts from rest. Runs with nothing else to settle (probe phase of `fixed_point_analysis.py`, the `power_law_equalization.py` circuit check) use 0, the value in the zero state.
 
 **Eq. da**
 $$

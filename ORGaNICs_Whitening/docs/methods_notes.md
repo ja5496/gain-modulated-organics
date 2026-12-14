@@ -864,7 +864,7 @@ bit). Pooling within the cRF and among the surround sets is instantaneous. The d
 |---|---|
 | $\Delta$ (`response_tools.SURROUND_DELAY`) | 40 ms, in every adaptation simulation (Figs. 1–4 and supplementary) |
 | $n_\text{lag} = \Delta/dt$ | 400 steps at $dt = 0.1$ ms |
-| Baseline before $t = \Delta$ | both cross messages of the blank-screen steady state ($g = 0$, 500 ms settle, no delay); 0 for runs that start from $y = u = a = 0$ with nothing else to settle (probe phase of `fixed_point_analysis.py`, `power_law_equalization.py` circuit check) |
+| Baseline before $t = \Delta$ | both cross messages of the blank-screen steady state ($g = 0$, 500 ms settle, no delay), although the adaptation runs themselves start from $y = u = a = 0$ (inconsistent for the first 40 ms; inherited from Figs. 2–3); 0 in the probe phase of `fixed_point_analysis.py` and the `power_law_equalization.py` circuit check |
 
 ### Numerical method
 
@@ -888,3 +888,22 @@ calibrations (`noise_theta_offset`) and the baseline settle run without the dela
   $10^{-10}$ for exactly $n_\text{lag}$ steps (one-way: moves at step 0); mirror case for a surround-only onset.
 - Fixed point with gains frozen: delayed and undelayed runs agree to $5\times10^{-15}$ after 600 ms.
 - Test suite: 3 failures, all pre-existing and unrelated (listed in CLAUDE.md).
+- Independent model-verifier (`tests/test_surround_delay_verifier.py`, 18 tests, own per-neuron RHS and own
+  RK4 loop with full $\boldsymbol{q}$ history buffers): RHS to $4\times10^{-16}$ ($N_\text{sets}$ 3 and 6,
+  non-uniform $\boldsymbol{N}$); whole runs with adapting, clamped gains to $9\times10^{-15}$ at
+  $\Delta$ = 1, 2.5, 4 ms (both modes); $g \ge 0$ at every step; shifting $n_\text{lag}$ by $\pm 1$ in the
+  reference is detected. The effective lag of the per-step sampling is $(n_\text{lag} - \tfrac12)\,dt$ =
+  39.95 ms. No $dt$-convergence test of the delayed terms was run.
+- Stability at $\Delta$ = 40 ms (full model, gains frozen at 0 and 0.02, full-field and cRF-only
+  gratings, ±10% perturbation of $y, u, a$): perturbations decay to roundoff within 0.5–1 s. No
+  sustained oscillation, but the decay is about 4 times slower than without the delay (envelope rate
+  0.043–0.056/ms, time constant about 20 ms, vs 0.2/ms = $1/\tau_u$), with echoes about $\Delta$ apart,
+  each 10–50 times smaller than the last (full field, $g = 0$: $4.5\times10^{-2}$ at 42 ms,
+  $3.3\times10^{-3}$ at 83 ms, $1.8\times10^{-4}$ at 123 ms). With 30-ms presentations the pool therefore
+  does not settle between stimulus changes.
+- Gain adaptation (3 s uniform ensemble, $\tau_g$ = 100 ms, $\tau_\mu$ = 400 ms, informative only):
+  median $\langle(c-\mu)^2\rangle/\theta_t$ over positive gains 0.85 (cRF) and 0.88 (surround) with the
+  delay vs 0.86 without. The shortfall is fully accounted for by gains still decreasing at the end of the
+  run, $\tau_g\,\Delta g/T$, so the run is not converged rather than wrong. Gains are larger with the delay
+  (mean 0.014 vs 0.011).
+
