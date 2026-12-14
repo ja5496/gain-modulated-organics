@@ -59,7 +59,8 @@ from simulation import Frame, V1Dynamics_Surround                       # noqa: 
 from stimuli import StimulusGenerator                                   # noqa: E402
 from tunings import V1Tunings                                           # noqa: E402
 from response_tools import (offline_gain_operator, get_response_offline,  # noqa: E402
-                            curve_peak_deg, to_steps, noisy_j_history, configure_noise)
+                            curve_peak_deg, to_steps, noisy_j_history, configure_noise,
+                            start_surround_delay, SURROUND_DELAY)
 
 plt.style.use(os.path.join(REPO_ROOT, 'figures', 'paper.mplstyle'))
 
@@ -156,6 +157,9 @@ def _adapt_job(args):
     if noisy:
         dyn.set_noise(cfg['kind'], fano=calib['fano'], bin_ms=1.0, seed=SEED)
         dyn.theta_t = dyn.theta_t + calib['theta_offset']
+    with contextlib.redirect_stdout(io.StringIO()):
+        delay_line = start_surround_delay(dyn, stim_gen)   # 40 ms cRF <-> surround delay, Eq. du_delay
+    dyn.noise_eta_hist.clear()
     K, N_RF, N_TOT, W = dyn.frame.K, dyn.N_RF, dyn.N_RF * dyn.N_SETS, dyn.frame.W
 
     n_chunk, n_total = to_steps(CHUNK_MS, dyn.dt), to_steps(total_ms, dyn.dt)
@@ -175,7 +179,8 @@ def _adapt_job(args):
     n_transient = to_steps(50.0, dyn.dt)
     while done < n_total:
         with contextlib.redirect_stdout(io.StringIO()):
-            out = dyn.run_simulation(stream, initial_state=state)
+            out = dyn.run_simulation(stream, initial_state=state, surround_msg_baseline=delay_line)
+        delay_line = 'continue'   # later chunks continue the delay line of the previous one
         state = dyn.last_state.copy()
         y_hist, g_c, g_s, mu_c, mu_s = out[0], out[5], out[6], out[9], out[10]
         u = np.concatenate([out[1], out[2]])
@@ -253,6 +258,7 @@ def run(configs, conds, total_ms, snapshot_ms, late_ms, out_dir):
     params = dict(
         configs=configs, conditions=conds, total_ms=total_ms, chunk_ms=CHUNK_MS, record_ms=RECORD_MS,
         snapshot_ms=snapshot_ms, late_ms=late_ms, seed=SEED, noise_bin_ms=1.0, dt=ASS.DT,
+        surround_delay_ms=SURROUND_DELAY, symmetric_delay=True,
         adaptor_theta=ASS.ADAPTOR_THETA, adaptor_contrast=ASS.ADAPTOR_CONTRAST,
         frame=os.path.relpath(ASS.FRAME_PATH, REPO_ROOT), target_cov=os.path.relpath(ASS.TARGET_COV_PATH, REPO_ROOT),
         calibration={n: dict(s_ref=c['s_ref'], fano=c['fano'], theta_offset_mean=float(np.mean(c['theta_offset'])))
@@ -581,12 +587,16 @@ def steady_job(cfg):
     z = stim_gen.oriented_drive(ASS.ADAPTOR_THETA, ASS.ADAPTOR_CONTRAST, 'adapt CRF only')
     n_chunk = to_steps(CHUNK_MS, dyn.dt)
     stream = np.broadcast_to(z[:, None], (z.size, n_chunk))
+    with contextlib.redirect_stdout(io.StringIO()):
+        delay_line = start_surround_delay(dyn, stim_gen)   # 40 ms cRF <-> surround delay, Eq. du_delay
+    dyn.noise_eta_hist.clear()
     tau_g, tau_mu = dyn.tau_g, dyn.tau_mu
     dyn.tau_g, dyn.tau_mu = np.inf, STEADY_TAU_MU_SETTLE
     state = None
     for _ in range(to_steps(STEADY_SETTLE_MS, dyn.dt) // n_chunk):
         with contextlib.redirect_stdout(io.StringIO()):
-            dyn.run_simulation(stream, initial_state=state)
+            dyn.run_simulation(stream, initial_state=state, surround_msg_baseline=delay_line)
+        delay_line = 'continue'
         state = dyn.last_state.copy()
         dyn.noise_eta_hist.clear()
     dyn.tau_g, dyn.tau_mu = tau_g, tau_mu
@@ -596,7 +606,7 @@ def steady_job(cfg):
     rec_every = to_steps(RECORD_MS, dyn.dt)
     while done < n_run:
         with contextlib.redirect_stdout(io.StringIO()):
-            out = dyn.run_simulation(stream, initial_state=state)
+            out = dyn.run_simulation(stream, initial_state=state, surround_msg_baseline='continue')
         state = dyn.last_state.copy()
         g_rec.append(out[5][:, rec_every - 1::rec_every])
         y_rec.append(out[0][:N_RF, rec_every - 1::rec_every])
@@ -625,6 +635,7 @@ def steady_state_check(out_dir):
         json.dump(dict(configs=cfgs, settle_ms=STEADY_SETTLE_MS, tau_mu_settle=STEADY_TAU_MU_SETTLE,
                        run_ms=STEADY_RUN_MS, late_ms=2000.0, seed=SEED, adaptor='adapt CRF only',
                        adaptor_contrast=ASS.ADAPTOR_CONTRAST, noise_bin_ms=1.0,
+                       surround_delay_ms=SURROUND_DELAY, symmetric_delay=True,
                        git_commit=subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=REPO_ROOT,
                                                  capture_output=True, text=True).stdout.strip(),
                        date=datetime.datetime.now().isoformat(timespec='seconds')), f, indent=2)

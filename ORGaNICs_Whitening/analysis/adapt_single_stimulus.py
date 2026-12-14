@@ -35,7 +35,7 @@ from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from response_tools import (offline_gain_operator, get_response_offline, get_response_online,
                             curve_peak_deg, to_steps, configure_noise, selected_noise, finish_figures,
-                            save_run)
+                            save_run, start_surround_delay, SURROUND_DELAY)
 
 # ---- Durations (ms, the units of the model's time constants) ----
 DT                   = 0.1         # simulation time step (in ms)
@@ -94,13 +94,14 @@ GAIN_TIMECOURSE_COND = 'adapt CRF and surround'   # condition whose gains are pl
 SIM_HISTORY = {}   # g_cRF history (K, n_steps) of each adaptation run, keyed by condition
 
 
-def run_adaptation_phase(dyn, stim_gen, cond):
+def run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline=0.0):
     '''
     Holds the adaptor (ADAPTOR_THETA, routed per cond) for ADAPTATION_DURATION ms from a zero
     initial state and returns the final (g_cRF, g_surround, v_cRF, v_surround, mu_cRF, mu_surround)
     of the whole network - including, for single-region conditions, the region that only saw the
     flat baseline. 'no adaptation' returns all zeros without simulating (zero gain feedback is its
-    known steady state). theta_t must already be calibrated.
+    known steady state). theta_t must already be calibrated. surround_msg_baseline holds the
+    delayed cRF <-> surround messages until real ones exist (response_tools.start_surround_delay).
     '''
     K, N_RF = dyn.frame.K, dyn.N_RF
 
@@ -111,7 +112,8 @@ def run_adaptation_phase(dyn, stim_gen, cond):
     adaptor = stim_gen.oriented_drive(ADAPTOR_THETA, ADAPTOR_CONTRAST, cond)
     stream = np.tile(adaptor[:, None], ADAPTATION_STEPS)   # same stimulus at every timestep
 
-    (_, _, _, _, _, g_cRF_hist, _, _, _, _, _, _) = dyn.run_simulation(stream)
+    (_, _, _, _, _, g_cRF_hist, _, _, _, _, _, _) = dyn.run_simulation(
+        stream, surround_msg_baseline=surround_msg_baseline)
     SIM_HISTORY[cond] = g_cRF_hist
 
     unpacked = dyn.unpack_state(dyn.last_state)
@@ -149,12 +151,14 @@ if __name__ == "__main__":
     dyn.calibrate_theta_t(C_zz_uniform=dyn.uniform_target_covariance, uniform_target=True)
     if NOISE is not None:
         configure_noise(dyn, stim_gen, NOISE)
+    print(f"Settling the blank-screen baseline, then setting the cRF <-> surround delay ({SURROUND_DELAY:g} ms)...")
+    surround_msg_baseline = start_surround_delay(dyn, stim_gen)
 
     print("Running adaptation phase for each condition...")
     frozen_gains = {}
     for cond in CONDITIONS:
         print(f"  Adapting: {CONDITION_LABEL[cond]}")
-        frozen_gains[cond] = run_adaptation_phase(dyn, stim_gen, cond)
+        frozen_gains[cond] = run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline)
 
     # ==========================================================================
     # Subset of g_cRF vs. time step - checks that the gains settle during adaptation.
@@ -358,7 +362,8 @@ if __name__ == "__main__":
         **{f'g_cRF|{c}': frozen_gains[c][0] for c in CONDITIONS},
         **{f'g_surround|{c}': frozen_gains[c][1] for c in CONDITIONS},
         **{f'g_cRF_hist_sub|{c}': SIM_HISTORY[c][:, ::100] for c in SIM_HISTORY}),
-        dict(script='analysis/adapt_single_stimulus.py', noise=NOISE, dt=DT,
+        dict(script='analysis/adapt_single_stimulus.py', noise=NOISE, dt=DT, surround_delay_ms=SURROUND_DELAY,
+             symmetric_delay=dyn.symmetric_delay,
              adaptation_ms=ADAPTATION_DURATION, adaptor_contrast=ADAPTOR_CONTRAST, probe_contrast=PROBE_CONTRAST,
              target=os.path.basename(TARGET_COV_PATH), flank_shift_deg=peak_shift_deg,
              g_cRF_hist_sub='every 100th step'))

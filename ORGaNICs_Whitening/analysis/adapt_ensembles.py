@@ -13,9 +13,9 @@ Methodology:
    gratings (generate_surround_ensembles' 'adapt CRF and surround' routing). theta_t comes from
    the single-RF target covariance rescaled by crf_response_scale, since the shared normalization
    pool suppresses the cRF's responses to full-field gratings. In every run, the surround's
-   contribution to the cRF's normalization pool arrives SURROUND_DELAY ms late (as in
-   Kohn_distinct_plots.py); until it does, the cRF sees the surround's settled contribution under
-   a flat, non-adapting stimulus.
+   contribution to the cRF's normalization pool, and the cRF's contribution to the surround's,
+   arrive SURROUND_DELAY ms late (as in every adaptation simulation); until they do, each pool
+   sees the other's settled contribution under a flat, non-adapting stimulus.
 2. Tuning curves are offline: the closed-form fixed point (get_response_offline) with each run's
    final gains frozen, probed on a 0.5 deg orientation grid. Tuning shifts compare each cRF
    neuron's preferred orientation (Gaussian fit on the orientation circle) after biased vs.
@@ -48,7 +48,8 @@ import frame as frame_builder   # builds (seeded) overcomplete frames; simulatio
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from response_tools import (get_response_offline, offline_gain_operator, settled_surround_msg, to_steps,
-                            configure_noise, selected_noise, noise_tag, reseed_noise, finish_figures)
+                            configure_noise, selected_noise, noise_tag, reseed_noise, finish_figures,
+                            SURROUND_DELAY)
 import Analytic_responses as AR
 
 # ---- Durations (ms, the units of the model's time constants) ----
@@ -56,7 +57,7 @@ DT                   = 0.1       # simulation time step
 ADAPTATION_DURATION  = 8400.0    # length of each adaptation run
 STIMULUS_DURATION    = 30.0      # time each individual adaptation stimulus is held for
 STATS_WINDOW         = 4200.0    # length of each window of the adaptation run's 1st/2nd-order statistics
-SURROUND_DELAY       = 40.0
+# SURROUND_DELAY: response_tools.SURROUND_DELAY (40 ms cRF <-> surround, symmetric, Eq. du_delay)
 BASELINE_SETTLE_TIME = 500.0     # time the network settles under the flat baseline before adapting
 
 # ---- The same durations in timesteps ----
@@ -758,7 +759,7 @@ if __name__ == "__main__":
             date=datetime.datetime.now().isoformat(timespec='seconds'), seeds=list(SEEDS),
             size_conds=SIZE_CONDS, routing={c: ADAPT_LOCATION_FOR_COND[c] for p in SIZE_CONDS.values() for c in p},
             dt=DT, adaptation_duration_ms=ADAPTATION_DURATION, stimulus_duration_ms=STIMULUS_DURATION,
-            surround_delay_ms=SURROUND_DELAY, ensemble_contrast=ENSEMBLE_CONTRAST, probe_contrast=PROBE_CONTRAST,
+            surround_delay_ms=SURROUND_DELAY, symmetric_delay=dyn.symmetric_delay, ensemble_contrast=ENSEMBLE_CONTRAST, probe_contrast=PROBE_CONTRAST,
             tuning_width=TUNING_WIDTH,
             frame=f"per seed: frame.Frame(dim={N_RF}, frame_type='mercedes', K={SEED_FRAME_K}) after np.random.seed(seed)",
             target_cov=os.path.basename(TARGET_COV_PATH), noise=NOISE), f, indent=2)

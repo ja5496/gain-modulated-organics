@@ -38,6 +38,7 @@ from simulation import Frame, V1Dynamics_Surround
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 import analysis.adapt_ensembles as AE
+from response_tools import start_surround_delay
 from analysis import Surround_Analytic_Responses as SAR   # shared constants only (N_RF, N_SETS, ...)
 
 N_RF              = SAR.N_RF
@@ -107,9 +108,11 @@ def main(seeds=SEEDS, adapt_stream_length=ADAPT_STREAM_LENGTH, duration=DURATION
         dyn = V1Dynamics_Surround(tunings, frame, N_RF=N_RF, N_SETS=N_SETS,
                                    target_covariance_path=TARGET_COV_PATH, gains_nonneg=True)
         dyn.theta_t = theta_t_shared.copy()
+        # 40 ms cRF <-> surround delay (Eq. du_delay), blank-settled baseline as in adapt_ensembles.py
+        surround_msg_baseline = start_surround_delay(dyn, stim_gen, AE.SURROUND_DELAY, AE.BASELINE_SETTLE_TIME)
 
         for cond in ADAPTED_CONDITIONS:
-            g_cRF, g_surround, *_ = AE.run_adaptation_phase(dyn, stim_gen, cond)
+            g_cRF, g_surround, *_ = AE.run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline)
             g_cRF_sum[cond] += g_cRF
             g_surround_sum[cond] += g_surround
             g_cRF_runs[cond].append(g_cRF)

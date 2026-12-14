@@ -59,7 +59,8 @@ from scipy.special import i0
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from simulation import Frame, V1Dynamics_Surround
-from response_tools import get_response_offline, to_steps, configure_noise, selected_noise, noise_tag
+from response_tools import (get_response_offline, to_steps, configure_noise, selected_noise, noise_tag,
+                            start_surround_delay, SURROUND_DELAY)
 
 # ---- Durations (ms, the units of the model's time constants) ----
 DT = 0.1                       # simulation time step
@@ -171,7 +172,7 @@ def calc_moments(responses):
     return mu, variance
 
 
-def Dario_fig3(dyn, stim_gen):
+def Dario_fig3(dyn, stim_gen, surround_msg_baseline=0.0):
     '''Contrast response functions after adapting to low/medium/high contrast ensembles
     (orientation content unbiased throughout - only contrast is ensemble-biased).'''
     print(' ----------- FIGURE 3 -----------')
@@ -179,17 +180,17 @@ def Dario_fig3(dyn, stim_gen):
     print("\n--- Running Adaptation Stage ---")
     print("Adapting to high contrast stream...")
     dyn.run_simulation(stim_gen.generate_contrast_stream(peak_ln_contrast=0, adapt_location=ADAPT_LOC,
-                                                         duration=STIMULUS_STEPS))
+                                                         duration=STIMULUS_STEPS), surround_msg_baseline=surround_msg_baseline)
     state_hi = dyn.last_state
 
     print("Adapting to medium contrast stream...")
     dyn.run_simulation(stim_gen.generate_contrast_stream(peak_ln_contrast=-1.5, adapt_location=ADAPT_LOC,
-                                                         duration=STIMULUS_STEPS))
+                                                         duration=STIMULUS_STEPS), surround_msg_baseline=surround_msg_baseline)
     state_med = dyn.last_state
 
     print("Adapting to low contrast stream...")
     dyn.run_simulation(stim_gen.generate_contrast_stream(peak_ln_contrast=-3, adapt_location=ADAPT_LOC,
-                                                         duration=STIMULUS_STEPS))
+                                                         duration=STIMULUS_STEPS), surround_msg_baseline=surround_msg_baseline)
     state_lo = dyn.last_state
 
     probe_contrasts   = np.logspace(np.log10(0.04), np.log10(1.0), 20)
@@ -271,15 +272,17 @@ def power_law_fits(x, y):
     return dict(beta=beta, r2=r2, beta_in=beta_in, r2_in=r2_in, n=int(x.size), n_in=int(keep.sum()))
 
 
-def covariance_homeostasis(dyn, stim_gen, probe_angles):
+def covariance_homeostasis(dyn, stim_gen, probe_angles, surround_msg_baseline=0.0):
     '''Adapt the circuit (covariance homeostasis) to each environment from rest, freeze the gains and
     probe with large gratings at the neuron preferences. Returns the cRF magnitudes ||floor(y)^2||
-    and the adapted cRF gains per environment.'''
+    and the adapted cRF gains per environment. surround_msg_baseline holds the delayed cRF <-> surround
+    messages until real ones exist (response_tools.start_surround_delay).'''
     R, g_cRF = {}, {}
     for env, (center_deg, kappa) in ENVIRONMENTS.items():
         t0 = time.time()
         dyn.run_simulation(stim_gen.generate_surround_ensembles(ADAPT_LOC, von_mises=True, von_mises_center=center_deg,
-                                                                von_mises_kappa=kappa, duration=STIMULUS_STEPS))
+                                                                von_mises_kappa=kappa, duration=STIMULUS_STEPS),
+                           surround_msg_baseline=surround_msg_baseline)
         state = dyn.last_state
         R[env] = np.linalg.norm(probe_responses(dyn, stim_gen, offline_gain_operator(dyn, state), probe_angles,
                                                 PROBE_CONTRAST), axis=0)
@@ -469,13 +472,15 @@ def breakdown_section(smoke=False):
     print("Calibrating theta_t...")
     dyn.calibrate_theta_t(C_zz_uniform=dyn.uniform_target_covariance, uniform_target=True)
     noise_info = configure_noise(dyn, stim_gen, NOISE) if NOISE is not None else None
+    print(f"Settling the blank-screen baseline, then setting the cRF <-> surround delay ({SURROUND_DELAY:g} ms)...")
+    surround_msg_baseline = start_surround_delay(dyn, stim_gen)
 
     probe_angles = np.linspace(0, np.pi, PROBE_RES, endpoint=False)   # the neuron preferences
     P = environment_densities(probe_angles)
     theta_fine = np.linspace(0, np.pi, 721)
 
     print(f"Covariance homeostasis: adapting to {len(ENVIRONMENTS)} environments, {duration:g} ms each...")
-    R_cov, g_cov = covariance_homeostasis(dyn, stim_gen, probe_angles)
+    R_cov, g_cov = covariance_homeostasis(dyn, stim_gen, probe_angles, surround_msg_baseline)
     x_cov, y_cov = pooled_log_ratios(P, R_cov)
     fits_cov = power_law_fits(x_cov, y_cov)
     fits_cov_abc = power_law_fits(*pooled_log_ratios(P, R_cov, list(itertools.combinations('ABC', 2))))
@@ -505,6 +510,7 @@ def breakdown_section(smoke=False):
         seeds=dict(stimulus=STIMULUS_SEED, noise=None if NOISE is None else NOISE.get('seed', 0)),
         environments=ENVIRONMENTS, pairs=PAIRS, probes='13 neuron preferences', fit_range=RESTRICTED_FIT_RANGE,
         covariance=dict(adaptation_ms=duration, stimulus_ms=STIMULUS_DURATION, dt_ms=DT, adapt_loc=ADAPT_LOC,
+                        surround_delay_ms=dyn.surround_delay, symmetric_delay=dyn.symmetric_delay,
                         adapt_contrast=ADAPT_CONTRAST, probe_contrast=PROBE_CONTRAST, probe='large (cRF + surround)',
                         frame=os.path.relpath(FRAME_PATH, REPO_ROOT), target=os.path.relpath(TARGET_COV_PATH, REPO_ROOT),
                         noise=NOISE, noise_fano=None if noise_info is None else noise_info.get('fano'),

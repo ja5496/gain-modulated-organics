@@ -58,7 +58,7 @@ from simulation import Frame, V1Dynamics_Surround                     # noqa: E4
 from stimuli import StimulusGenerator                                 # noqa: E402
 from tunings import V1Tunings                                         # noqa: E402
 from response_tools import (offline_gain_operator, get_response_offline,  # noqa: E402
-                            curve_peak_deg, to_steps, settled_surround_msg)
+                            curve_peak_deg, to_steps, settled_surround_msg, start_surround_delay)
 import adapt_single_stimulus as ASS                                   # noqa: E402
 import adapt_ensembles as AE                                          # noqa: E402
 
@@ -129,7 +129,7 @@ class GainRuleDynamics(V1Dynamics_Surround):
             return s + self.noise_amp * xi
         return s + np.sqrt(self.noise_amp * np.maximum(s, 0.0)) * xi
 
-    def _derivatives(self, state, z_t, surround_msg_delayed):
+    def _derivatives(self, state, z_t, surround_msg_delayed, cRF_msg_delayed=None):
         K, N_RF, N_SETS, W = self.frame.K, self.N_RF, self.N_SETS, self.frame.W
         # run_simulation evaluates _derivatives 4 times per RK4 step
         if self._calls % 4 == 0 and (self._calls // 4) % self.noise_bin_steps == 0:
@@ -139,7 +139,7 @@ class GainRuleDynamics(V1Dynamics_Surround):
 
         if noisy and self.noise_loc == 'input':
             z_t = self._noise(z_t, np.concatenate([self._xi[0]] + [self._xi[1]] * (N_SETS - 1)))
-        d = super()._derivatives(state, z_t, surround_msg_delayed)
+        d = super()._derivatives(state, z_t, surround_msg_delayed, cRF_msg_delayed)
 
         r = np.maximum(state[:N_RF * N_SETS], 0.0)          # sqrt(y+) = floor(y)
         r_sets = [r[:N_RF], r[N_RF:2 * N_RF] if N_SETS >= 2 else np.zeros(N_RF)]
@@ -200,7 +200,8 @@ def adapt_single(rule, stim_gen, adapt_steps):
     dyn = build(rule, stim_gen)
     ASS.ADAPTATION_STEPS = adapt_steps
     ASS.SIM_HISTORY.clear()
-    frozen = {cond: ASS.run_adaptation_phase(dyn, stim_gen, cond)[:2] for cond in ASS.CONDITIONS}
+    msg = start_surround_delay(dyn, stim_gen)   # 40 ms cRF <-> surround delay, as in adapt_single_stimulus.py
+    frozen = {cond: ASS.run_adaptation_phase(dyn, stim_gen, cond, msg)[:2] for cond in ASS.CONDITIONS}
     g_hist = ASS.SIM_HISTORY['adapt CRF and surround']
     return dyn, frozen, g_hist, ASS.ADAPTOR_THETA
 
@@ -208,7 +209,7 @@ def adapt_single(rule, stim_gen, adapt_steps):
 def adapt_ensemble(rule, stim_gen, adapt_steps):
     '''Fig. 3 protocol (adapt_ensembles.run_adaptation_phase): biased ensemble (adaptor shown 1/3
     of the time) of 30 ms gratings at contrast 0.8, routed per condition; low-contrast target;
-    40 ms surround delay, with the surround's settled baseline signal before it arrives. As in
+    40 ms cRF <-> surround delay, with the settled baseline signals before they arrive. As in
     adapt_ensembles.py, the region that only sees the flat baseline has its gains zeroed.'''
     dyn = build(rule, stim_gen, AE.TARGET_COV_PATH)
     flat = stim_gen.oriented_drive(0.0, 0.0, 'no adaptation')
@@ -308,7 +309,7 @@ def simulate(smoke=False):
                   adaptor_theta_deg=float(out['adaptor_deg']),
                   adaptor_contrast=ASS.ADAPTOR_CONTRAST if single else AE.ENSEMBLE_CONTRAST,
                   probe_contrast=ASS.PROBE_CONTRAST,
-                  surround_delay_ms=0.0 if single else AE.SURROUND_DELAY,
+                  surround_delay_ms=AE.SURROUND_DELAY, symmetric_delay=True,
                   stimulus_ms=None if single else AE.STIMULUS_DURATION,
                   target_cov=os.path.basename(ASS.TARGET_COV_PATH if single else AE.TARGET_COV_PATH),
                   frame=os.path.basename(ASS.FRAME_PATH),

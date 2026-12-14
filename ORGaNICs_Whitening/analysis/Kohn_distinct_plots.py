@@ -22,14 +22,11 @@ from stimuli import StimulusGenerator
 from simulation import Frame, V1Dynamics_Surround
 from response_tools import (get_response_offline, offline_gain_operator, settled_surround_msg, to_steps,
                             configure_noise, selected_noise, finish_figures, save_run,
-                            curve_peak_deg)
+                            curve_peak_deg, SURROUND_DELAY)
 
 # ---- Durations (ms, the units of the model's time constants) ----
 DT = 0.1                        # simulation time step
-# Conduction delay on the surround's contribution to the cRF's normalization pool.
-# V1Dynamics_Surround.set_surround_delay takes it in ms and converts it to timesteps itself.
-# 0.0 reproduces the pre-delay model exactly.
-SURROUND_DELAY = 40.0
+# cRF <-> surround conduction delay: response_tools.SURROUND_DELAY (40 ms, symmetric, Eq. du_delay).
 # Times along the ONE adaptation trajectory to checkpoint
 CHECKPOINTS = {'0.4 sec': 400.0, '4 sec': 4000.0, '40 sec': 40000.0}
 BASELINE_SETTLE_TIME = 500.0    # time the network settles under the flat baseline before adapting
@@ -181,6 +178,6 @@ if __name__ == "__main__":
         **{f'g_cRF|{c}|{l}': gains[c][l][0] for c in CONDITIONS for l in CHECKPOINTS},
         **{f'g_surround|{c}|{l}': gains[c][l][1] for c in CONDITIONS for l in CHECKPOINTS}),
         dict(script='analysis/Kohn_distinct_plots.py', noise=NOISE, dt=DT, checkpoints_ms=CHECKPOINTS,
-             surround_delay_ms=SURROUND_DELAY, adaptor_contrast=ADAPTOR_CONTRAST, probe_contrast=PROBE_CONTRAST,
+             surround_delay_ms=SURROUND_DELAY, symmetric_delay=dyn.symmetric_delay, adaptor_contrast=ADAPTOR_CONTRAST, probe_contrast=PROBE_CONTRAST,
              target=os.path.basename(TARGET_COV_PATH), flank_shift_deg=shifts))
     finish_figures('Kohn_distinct_plots')

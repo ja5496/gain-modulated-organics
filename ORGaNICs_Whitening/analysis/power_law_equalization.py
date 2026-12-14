@@ -323,6 +323,10 @@ def circuit_check(drive, env, theta, g_star, seconds, seed):
                               gains_nonneg=True)
     dyn.first_order = True
     dyn.theta_first = np.full(N_RF, theta)
+    # 40 ms cRF <-> surround delay (Eq. du_delay). Baseline 0 is the delayed messages' value in the
+    # zero initial state (y = 0); the undriven surround keeps y = 0, so here it cannot change the cRF.
+    from response_tools import SURROUND_DELAY
+    dyn.set_surround_delay(SURROUND_DELAY)
     rng = np.random.default_rng(seed)
     center_deg, kappa = ENVIRONMENTS[env]
     steps_per = int(round(STIM_MS / DT))

@@ -6,7 +6,9 @@ Supplementary Note 3: is it valid to read probe responses from the analytical fi
 main text use the analytical fixed point; Fig. 3 reads responses from the simulation.
 
 Protocol (power-law setup, analysis/power_law.py: von Mises ensemble, small stimuli covering the
-cRF only, contrast 1, 30 ms per stimulus, mid-contrast target, no surround delay):
+cRF only, contrast 1, 30 ms per stimulus, mid-contrast target, 40 ms cRF <-> surround delay,
+Eq. du_delay, with the blank-settled baseline during adaptation; the probe starts from y = u = a = 0,
+so the delayed messages' baseline there is 0, the value they had in that state):
   1. Adapt V1Dynamics_Surround from a zero state for ADAPT_MS ms.
   2. Keep g and mu from the end of adaptation; reset y, u, a, v to 0.
   3. Present one small probe (cRF only) for PROBE_MS ms with the full dynamics running
@@ -42,7 +44,7 @@ from simulation import Frame, V1Dynamics_Surround               # noqa: E402
 from stimuli import StimulusGenerator                           # noqa: E402
 from tunings import V1Tunings                                   # noqa: E402
 from response_tools import (offline_gain_operator, to_steps, frozen_derivatives,  # noqa: E402
-                            get_response_traced)
+                            get_response_traced, start_surround_delay)
 
 # ---- Configuration (as in analysis/power_law.py) ----
 SEED = 0
@@ -70,7 +72,6 @@ def build():
     dyn = V1Dynamics_Surround(tunings, frame, dt=DT, N_RF=N_RF, N_SETS=N_SETS,
                               target_covariance_path=TARGET_COV_PATH, gains_nonneg=True)
     dyn.calibrate_theta_t(C_zz_uniform=dyn.uniform_target_covariance, uniform_target=True)
-    assert dyn.n_lag == 0, 'this analysis uses no surround delay'
     return dyn
 
 
@@ -115,7 +116,8 @@ def simulate():
                                               von_mises_kappa=ENV_KAPPA,
                                               duration=stim_steps)[:, :adapt_steps]
     assert stream.shape[1] == adapt_steps
-    dyn.run_simulation(stream)
+    msg = start_surround_delay(dyn, stim)   # blank-settled baseline, then the 40 ms delay
+    dyn.run_simulation(stream, surround_msg_baseline=msg)
     adapted = dyn.unpack_state(dyn.last_state)
 
     # 2. Keep g and mu, reset y, u, a, v
@@ -138,7 +140,9 @@ def simulate():
     finally:
         dyn.tau_g = tau_g
 
-    # Linear stability of the fast subsystem at the fixed point (gains frozen at probe onset)
+    # Linear stability of the fast subsystem at the fixed point (gains frozen at probe onset).
+    # NOTE: frozen_derivatives has no delay, so these are the eigenvalues of the undelayed
+    # linearization; the delayed system's (characteristic-equation) spectrum is not computed.
     eig, residual = fast_spectrum(dyn, z, adapted['g_cRF'], adapted['g_surround'],
                                   adapted['mu_cRF'], adapted['mu_surround'])
 
@@ -170,7 +174,7 @@ def simulate():
                   adapt_contrast=ADAPT_CONTRAST, stimulus_ms=STIMULUS_MS,
                   env_center_deg=ENV_CENTER_DEG, env_kappa=ENV_KAPPA, adapt_ms=ADAPT_MS,
                   probe_ms=PROBE_MS, probe_theta_deg=PROBE_THETA_DEG, probe_contrast=PROBE_CONTRAST,
-                  surround_delay_ms=dyn.surround_delay,
+                  surround_delay_ms=dyn.surround_delay, symmetric_delay=dyn.symmetric_delay,
                   tau_ms=dict(y=dyn.tau_y, a=dyn.tau_a, u=dyn.tau_u, v=dyn.tau_v, g=dyn.tau_g,
                               mu=dyn.tau_mu),
                   sigma=dyn.sigma, beta=dyn.beta,
