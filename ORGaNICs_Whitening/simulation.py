@@ -325,7 +325,8 @@ class V1Dynamics_Surround:
 
         Firing-rate noise (Eq. noise_rate): every rate read downstream, y+ = floor(y)^2,
         u+ = floor(u)^(1/2) and a+ = floor(a), becomes floor(rate + r), where r is an OU process
-        with variance proportional to the rate (Pal et al.'s GR_noise; their delta_tau >> tau_eff):
+        with variance proportional to the rate (Pal et al.'s GR_noise, without its factor
+        1 + 2 / (exp(delta_tau / tau_eff) - 1) >= 1.1, which is omitted; negligible at sigma_r = 0.001):
             dr = -r / tau_r dt + sigma_r sqrt(rate / tau_r) dW   ->  Var[r] = sigma_r^2 rate / 2.
         Pal et al. low-pass filter the rates themselves (tau_r); here the deterministic rates stay
         instantaneous, as in the rest of this model, and only the noise component is filtered.
