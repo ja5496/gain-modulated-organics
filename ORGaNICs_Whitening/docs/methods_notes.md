@@ -834,3 +834,57 @@ Fig. 2 differs from the manuscript text in two places: under the cRF adaptor the
 4 s and falls at 40 s (suppression keeps deepening), and under the full-field adaptor attraction is
 already present at 0.4 s rather than only suppression. Negative $z'$ entries (Fig. 3 offline
 probes): mean 8–37, max 114 of 4680 per run, min $z' = -0.0047$ (Poisson: 6–44, 130, −0.0075).
+
+## Symmetric cRF $\leftrightarrow$ surround conduction delay (December 2026)
+
+Code: `simulation.py` (`V1Dynamics_Surround(symmetric_delay=True)`, `set_surround_delay`, `_cRF_msg`,
+`_delay_msgs`, the delayed branches of `_derivatives` and `run_simulation`), `simulation_variants.py`
+(same option), `analysis/response_tools.py` (`SURROUND_DELAY`, `start_surround_delay`,
+`settled_surround_msg`). Tests: `tests/test_surround_delay.py`; delayed cases in `tests/test_pal_noise.py`
+and `tests/test_simulation_variants.py`. Commits ce01c98 (model, tests), 418ece4 (scripts, equations.md).
+
+### Equations implemented
+
+Eq. du with the two cross terms of the normalization pool delayed by $\Delta$ (Eq. du_delay in
+`docs/equations.md`). With $\boldsymbol{q} = \boldsymbol{y}^+\odot(\boldsymbol{u}^+)^2$, cRF set $C$, surround sets $S$:
+
+$$
+\tau_u \frac{du_i}{dt} = -u_i + \left(\frac{\sigma}{2}\right)^2 + \sum_{m \in C} N_{im}\, q_m(t) + \sum_{m \in S} N_{im}\, q_m(t-\Delta),\quad i\in C;
+\qquad
+\tau_u \frac{du_i}{dt} = -u_i + \left(\frac{\sigma}{2}\right)^2 + \sum_{m \in S} N_{im}\, q_m(t) + \sum_{m \in C} N_{im}\, q_m(t-\Delta),\quad i\in S.
+$$
+
+Previously only the first cross term was delayed (one-way; `symmetric_delay=False` reproduces it bit for
+bit). Pooling within the cRF and among the surround sets is instantaneous. The delay leaves the fixed point
+(Eq. y_steady) unchanged.
+
+### Parameters
+
+| Parameter | Value |
+|---|---|
+| $\Delta$ (`response_tools.SURROUND_DELAY`) | 40 ms, in every adaptation simulation (Figs. 1–4 and supplementary) |
+| $n_\text{lag} = \Delta/dt$ | 400 steps at $dt = 0.1$ ms |
+| Baseline before $t = \Delta$ | both cross messages of the blank-screen steady state ($g = 0$, 500 ms settle, no delay); 0 for runs that start from $y = u = a = 0$ with nothing else to settle (probe phase of `fixed_point_analysis.py`, `power_law_equalization.py` circuit check) |
+
+### Numerical method
+
+Fixed-step RK4, $dt = 0.1$ ms. The delayed messages are sampled once per step from the state after step
+$t-n_\text{lag}$ and held across the four RK4 stages (first order in $dt$ for the delayed terms; same scheme as
+the earlier one-way delay). Runs split into chunks continue the delay line
+(`run_simulation(surround_msg_baseline='continue')`), bit-identical to one long run. The noise
+calibrations (`noise_theta_offset`) and the baseline settle run without the delay, before it is set.
+
+### Verification
+
+- Delay 0, and the one-way delay: all outputs bit-identical to the code before this change (noise-free,
+  Poisson and Pal et al. noise).
+- Right-hand side vs two independent per-neuron references (symmetric and one-way, random states of both
+  signs, non-uniform $\boldsymbol{N}$): agreement to $10^{-11}$ (`test_pal_noise.py`) and $10^{-12}$
+  (`test_simulation_variants.py`, all 64 equation-option combinations).
+- Whole delayed runs (gains adapting, clamp active) vs the independent batched implementation in
+  `simulation_variants.py`: agreement to $10^{-11}$; the comparison fails (error $4\times10^{-2}$) if the
+  two use different delay modes, so it resolves the symmetric/one-way difference.
+- Causality: after a cRF-only onset from the blank steady state, the surround's $u$ is unchanged to
+  $10^{-10}$ for exactly $n_\text{lag}$ steps (one-way: moves at step 0); mirror case for a surround-only onset.
+- Fixed point with gains frozen: delayed and undelayed runs agree to $5\times10^{-15}$ after 600 ms.
+- Test suite: 3 failures, all pre-existing and unrelated (listed in CLAUDE.md).
