@@ -88,13 +88,16 @@ def random_N_matrix(n_sets, rng):
 # Independent reference (per-neuron loops; layout from unpack_state only)
 # ---------------------------------------------------------------------------------------------
 
-def pal_reference(dyn, s, z, f=None, r=None, surround_msg_delayed=None):
+def pal_reference(dyn, s, z, f=None, r=None, surround_msg_delayed=None, cRF_msg_delayed=None,
+                  return_cRF_msg=False):
     '''Per-neuron loop over Eqs. dy, du, da, dv, dg, dmu with Pal et al. noise held:
     f, r are dicts keyed like unpack_state (f: y, u_cRF, u_surround, a_cRF, a_surround, v_cRF,
     v_surround; r: y, u_cRF, u_surround, a_cRF, a_surround). u, a expanded to every neuron of
     every set (surround sets share the representative copy), v/g/mu/j per RF (surround uses set 1).
     If surround_msg_delayed is given, the cRF neurons' pool takes the surround's contribution from
-    it instead of from the current state. Returns (rhs dict, surround message (N_RF,))'''
+    it instead of from the current state; if cRF_msg_delayed is given, the surround neurons' pool
+    takes the cRF's contribution from it (symmetric delay, Eq. du_delay). Returns (rhs dict,
+    surround -> cRF message (N_RF,), j), plus the cRF -> surround message (N_RF,) if return_cRF_msg.'''
     p = dyn.unpack_state(s)
     W, K = dyn.frame.W, dyn.frame.K
     NS = dyn.N_SETS
@@ -131,6 +134,10 @@ def pal_reference(dyn, s, z, f=None, r=None, surround_msg_delayed=None):
     msg = np.zeros(N_RF)
     for n in range(N_RF):
         msg[n] = sum(dyn.N_matrix[n, m] * yp[m] * up[m] ** 2 for m in range(N_RF, N_TOT))
+    msg_c = np.zeros(N_RF)   # cRF -> representative surround set (set 1)
+    if NS >= 2:
+        for i in range(N_RF):
+            msg_c[i] = sum(dyn.N_matrix[N_RF + i, m] * yp[m] * up[m] ** 2 for m in range(N_RF))
 
     dy, du, da = np.zeros(N_TOT), np.zeros(N_TOT), np.zeros(N_TOT)
     for n in range(N_TOT):
@@ -141,6 +148,9 @@ def pal_reference(dyn, s, z, f=None, r=None, surround_msg_delayed=None):
         if n < N_RF and surround_msg_delayed is not None:
             pool = (sum(dyn.N_matrix[n, m] * yp[m] * up[m] ** 2 for m in range(N_RF))
                     + surround_msg_delayed[n])
+        elif n >= N_RF and cRF_msg_delayed is not None:
+            pool = (sum(dyn.N_matrix[n, m] * yp[m] * up[m] ** 2 for m in range(N_RF, N_TOT))
+                    + cRF_msg_delayed[n % N_RF])
         else:
             pool = sum(dyn.N_matrix[n, m] * yp[m] * up[m] ** 2 for m in range(N_TOT))
         du[n] = (-u[n] + (dyn.sigma / 2) ** 2 + pool + f_u[n]) / dyn.tau_u
@@ -151,7 +161,7 @@ def pal_reference(dyn, s, z, f=None, r=None, surround_msg_delayed=None):
         out[f'v_{k}'] = (-p[f'v_{k}'] + p[f'g_{k}'] * j[k] + fz(f'v_{k}', K)) / dyn.tau_v
         out[f'g_{k}'] = ((j[k] - p[f'mu_{k}']) ** 2 - dyn.theta_t) / dyn.tau_g
         out[f'mu_{k}'] = (-p[f'mu_{k}'] + j[k]) / dyn.tau_mu
-    return out, msg, j
+    return (out, msg, j, msg_c) if return_cRF_msg else (out, msg, j)
 
 
 def random_held_noise(dyn, rng, f_scale=0.05, r_scale=0.05):
@@ -198,29 +208,32 @@ def test_pal_mask_and_time_constants():
     assert dyn._pal_r.shape == (dyn._off_g_cRF,) and np.all(dyn._pal_r == 0)
 
 
-@pytest.mark.parametrize('n_lag_ms', [0.0, 0.5])
+@pytest.mark.parametrize('n_lag_ms, symmetric', [(0.0, True), (0.5, True), (0.5, False)])
 @pytest.mark.parametrize('custom_N', [False, True])
-def test_pal_rhs_matches_reference(n_lag_ms, custom_N):
+def test_pal_rhs_matches_reference(n_lag_ms, symmetric, custom_N):
     rng = np.random.default_rng(10 + int(custom_N) + int(10 * n_lag_ms))
     n_sets = 4
     kw = dict(N_matrix=random_N_matrix(n_sets, rng) * 0.05) if custom_N else {}
     dyn = make_model(n_sets=n_sets, **kw)
     dyn.set_pal_noise(sigma_f=0.01, sigma_r=0.001, seed=1)
-    dyn.set_surround_delay(n_lag_ms)
+    dyn.set_surround_delay(n_lag_ms, symmetric=symmetric)
     sg = StimulusGenerator(N=N_RF, N_RF=N_RF, N_SETS=n_sets)
     for trial in range(3):
         s = rng.uniform(-0.2, 1.0, dyn.state_size)
         z = sg.oriented_drive(rng.uniform(0, np.pi), rng.uniform(0.1, 1), 'adapt CRF only')
         f, r = random_held_noise(dyn, rng)
         delayed = rng.uniform(0, 0.5, N_RF)
-        got = dyn.unpack_state(dyn._derivatives(s, z, delayed))
-        ref, msg, j = pal_reference(dyn, s, z, f, r,
-                                    surround_msg_delayed=delayed if dyn.n_lag > 0 else None)
+        delayed_c = rng.uniform(0, 0.5, N_RF)
+        got = dyn.unpack_state(dyn._derivatives(s, z, delayed, delayed_c))
+        ref, msg, j, msg_c = pal_reference(
+            dyn, s, z, f, r, surround_msg_delayed=delayed if dyn.n_lag > 0 else None,
+            cRF_msg_delayed=delayed_c if (dyn.n_lag > 0 and symmetric) else None, return_cRF_msg=True)
         for k in ref:
             np.testing.assert_allclose(got[k], ref[k], rtol=1e-11, atol=1e-11,
-                                       err_msg=f'lag {n_lag_ms}, custom_N {custom_N}: {k}')
-        # The message the run loop buffers (computed from the finalized state, same held r)
+                                       err_msg=f'lag {n_lag_ms}, symmetric {symmetric}, custom_N {custom_N}: {k}')
+        # The messages the run loop buffers (computed from the finalized state, same held r)
         np.testing.assert_allclose(dyn._surround_msg(s), msg, rtol=1e-11, atol=1e-13)
+        np.testing.assert_allclose(dyn._cRF_msg(s), msg_c, rtol=1e-11, atol=1e-13)
         # j_of_state reads the same noisy rates as the right-hand side
         jc, js = dyn.j_of_state(s)
         np.testing.assert_allclose(jc, j['cRF'], rtol=1e-11, atol=1e-13)
@@ -228,8 +241,8 @@ def test_pal_rhs_matches_reference(n_lag_ms, custom_N):
 
 
 def test_pal_delayed_message_in_run_loop():
-    '''With surround_delay > 0, the surround message recorded after step t equals the reference
-    message from that step's state and the r held during that step.'''
+    '''With surround_delay > 0, the surround -> cRF and cRF -> surround messages recorded after
+    step t equal the reference messages from that step's state and the r held during that step.'''
     n_sets = 3
     dyn = make_model(n_sets=n_sets)
     dyn.set_pal_noise(sigma_f=0.01, sigma_r=0.01, seed=5)
@@ -250,8 +263,9 @@ def test_pal_delayed_message_in_run_loop():
     for t in (50, 120, 199):
         dyn._pal_r = held_r[t]
         r = dyn.unpack_state(np.concatenate([held_r[t], np.zeros(dyn.state_size - held_r[t].size)]))
-        _, msg, _ = pal_reference(dyn, states[t], z, r=r)
+        _, msg, _, msg_c = pal_reference(dyn, states[t], z, r=r, return_cRF_msg=True)
         np.testing.assert_allclose(msg_hist[:, t], msg, rtol=1e-11, atol=1e-13)
+        np.testing.assert_allclose(dyn.cRF_msg_hist[:, t], msg_c, rtol=1e-11, atol=1e-13)
 
 
 # ---------------------------------------------------------------------------------------------

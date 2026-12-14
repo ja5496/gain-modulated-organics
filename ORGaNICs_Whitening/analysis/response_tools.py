@@ -17,6 +17,10 @@ import numpy as np
 from scipy.linalg import block_diag
 
 N_SETTLE_STEPS = 1500   # RK4 steps used by the online probes to settle y/u/a/v (dt=0.1 -> 150 ms)
+# cRF <-> surround conduction delay (ms) used by every adaptation simulation (Eq. du_delay;
+# symmetric: the cRF pool sees the surround, and the surround pool sees the cRF, this late).
+SURROUND_DELAY = 40.0
+BASELINE_SETTLE_TIME = 500.0   # ms the network settles under a blank screen to set the delay's baseline
 
 
 def offline_gain_operator(dyn, g_cRF, g_surround):
@@ -166,10 +170,11 @@ def get_response_traced(dyn, stimulus, g_cRF, g_surround, mu_cRF, mu_surround, n
 
 def settled_surround_msg(dyn, stimulus, n_steps):
     '''
-    Surround's settled contribution to the cRF's normalization pool (dyn._surround_msg) after
-    n_steps of a constant stimulus, with the gains held at zero (tau_g -> inf) and no surround
-    delay. Holds the delayed surround->cRF signal until the real one arrives (run_simulation's
-    surround_msg_baseline) - not zero, since the surround is never actually silent.
+    Settled cross contributions to the normalization pools (dyn._delay_msgs, shape (2, N_RF): row 0
+    surround -> cRF pool, row 1 cRF -> surround pool) after n_steps of a constant stimulus, with
+    the gains held at zero (tau_g -> inf) and no surround delay. Holds the delayed signals until
+    the real ones arrive (run_simulation's surround_msg_baseline) - not zero, since neither the
+    cRF nor the surround is ever actually silent. Valid for the symmetric and one-way delays.
     '''
     assert dyn.n_lag == 0, "settle the baseline before setting the surround delay"
     tau_g = dyn.tau_g
@@ -178,7 +183,17 @@ def settled_surround_msg(dyn, stimulus, n_steps):
         dyn.run_simulation(np.broadcast_to(stimulus[:, None], (stimulus.size, n_steps)))
     finally:
         dyn.tau_g = tau_g
-    return dyn._surround_msg(dyn.last_state)
+    return dyn._delay_msgs(dyn.last_state)
+
+
+def start_surround_delay(dyn, stim_gen, delay=SURROUND_DELAY, settle_time=BASELINE_SETTLE_TIME):
+    '''Settles the delayed messages' baseline under a blank screen with no delay
+    (settled_surround_msg), then sets dyn's surround delay. Returns the (2, N_RF) baseline to pass
+    to run_simulation as surround_msg_baseline.'''
+    blank = stim_gen.oriented_drive(0.0, 0.0, 'no adaptation')   # blank screen: the fixed baseline everywhere
+    baseline = settled_surround_msg(dyn, blank, to_steps(settle_time, dyn.dt, 'settle_time'))
+    dyn.set_surround_delay(delay)
+    return baseline
 
 
 def noisy_j_history(dyn, y_hist, eta_bins, rf_set=0):

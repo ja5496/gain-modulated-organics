@@ -159,7 +159,7 @@ class V1Dynamics:
 class V1Dynamics_Surround:
     def __init__(self, v1_model, frame, dt=0.1, N_RF = 13, N_SETS = 7,
                  target_covariance_path="data/target_covs/uniform_target_covariance_high_c.csv",
-                 gains_nonneg=False, surround_delay=0.0, N_matrix=None):
+                 gains_nonneg=False, surround_delay=0.0, N_matrix=None, symmetric_delay=True):
         self.v1 = v1_model     # Refers to tunings.py
         self.frame = frame     # Overcomplete frame (W)
         self.dt = dt           # Time step of simulation
@@ -224,10 +224,13 @@ class V1Dynamics_Surround:
         self.sigma = 0.15      # semi-saturation constant in the equations (adjusted to give simulation sigma ~ 0.15)
         self.beta = 0.5        # Constant input gain, beta = 1/2 for normalization fixed point derivation
 
-        # Surround -> cRF communication delay (opt-in; surround_delay=0.0 reproduces the
+        # cRF <-> surround communication delay (opt-in; surround_delay=0.0 reproduces the
         # pre-delay model exactly - see _derivatives' n_lag==0 branch). Sampled once per outer
         # RK4 step in run_simulation, not interpolated across substeps - matches how z_t is
-        # already held constant across k1..k4.
+        # already held constant across k1..k4. symmetric_delay=True (default): the cRF pool sees
+        # the surround, and the surround pool sees the cRF, surround_delay late (Eq. du_delay);
+        # False: the earlier one-way model, where only the surround -> cRF message is delayed.
+        self.symmetric_delay = symmetric_delay
         self.set_surround_delay(surround_delay)
 
         # Noise on the principal cells, on their output or as a membrane current (opt-in, see
@@ -252,13 +255,23 @@ class V1Dynamics_Surround:
         self._off_mu_surround = self._off_mu_cRF + K
         self.state_size = self._off_mu_surround + K
 
-    def set_surround_delay(self, surround_delay):
-        '''Set (or change) the surround->cRF communication delay, in ms (the time constants' units). 0.0 (default)
-        reproduces the model's pre-delay behavior exactly. Callable after construction so a
-        caller can compare multiple delays without reconstructing/recalibrating theta_t.'''
+    def set_surround_delay(self, surround_delay, symmetric=None):
+        '''Set (or change) the cRF <-> surround communication delay, in ms (the time constants'
+        units). 0.0 (default) reproduces the model's pre-delay behavior exactly. Callable after
+        construction so a caller can compare multiple delays without reconstructing/recalibrating
+        theta_t. symmetric: True delays both cross messages (surround -> cRF pool and cRF ->
+        surround pool; Eq. du_delay), False only surround -> cRF (the earlier one-way model);
+        None keeps the current setting (self.symmetric_delay).'''
         assert surround_delay >= 0, f"surround_delay must be >= 0 (got {surround_delay})"
+        if symmetric is not None:
+            self.symmetric_delay = bool(symmetric)
         self.surround_delay = surround_delay
         self.n_lag = int(round(surround_delay / self.dt))
+
+    @property
+    def delays_cRF_msg(self):
+        '''True if the surround pool reads the cRF's contribution through the delay buffer.'''
+        return self.symmetric_delay and self.n_lag > 0 and self.N_SETS >= 2
 
     def set_noise(self, kind='none', fano=0.0, bin_ms=1.0, seed=None, loc='output'):
         '''
@@ -498,7 +511,32 @@ class V1Dynamics_Surround:
                 u_plus_surround + self._pal_r[self._off_u_surround:self._off_u_surround+N_RF], 0.0)
         return self.N_matrix[:N_RF, N_RF:] @ (y_plus_surround * (np.tile(u_plus_surround, N_SETS - 1) ** 2))
 
-    def _derivatives(self, state, z_t, surround_msg_delayed):
+    def _cRF_msg(self, state):
+        '''cRF's instantaneous contribution to each (representative) surround neuron's pool
+        (Eq. du), N[surround set 1, cRF] @ (y_plus * u_plus**2)_cRF, shape (N_RF,), from a raw
+        (finalized) state vector: the message the symmetric delay clocks from the cRF to the
+        surround (Eq. du_delay). Mirror of _surround_msg; same noise conventions as
+        _derivatives. Zeros at N_SETS==1.'''
+        N_RF, N_SETS = self.N_RF, self.N_SETS
+        if N_SETS < 2:
+            return np.zeros(N_RF)
+        y_plus_cRF = self.half_wave_rectify(state[:N_RF], 2.0)
+        if self.noise_kind != 'none' and self.noise_loc == 'output':   # Eq. noise: the pool reads the transmitted output
+            y_plus_cRF = self.noisy_output(state[:N_RF], self._noise_eta[:N_RF])[0]
+        u_plus_cRF = self.half_wave_rectify(state[self._off_u_cRF:self._off_u_cRF+N_RF], 0.5)
+        if self.noise_kind == 'pal':   # Eq. noise_rate: the pool reads the noisy rates
+            y_plus_cRF = np.maximum(y_plus_cRF + self._pal_r[:N_RF], 0.0)
+            u_plus_cRF = np.maximum(u_plus_cRF + self._pal_r[self._off_u_cRF:self._off_u_cRF+N_RF], 0.0)
+        return self.N_matrix[N_RF:2*N_RF, :N_RF] @ (y_plus_cRF * u_plus_cRF ** 2)
+
+    def _delay_msgs(self, state):
+        '''Both cross messages of Eq. du_delay, shape (2, N_RF): row 0 the surround's contribution
+        to the cRF pool (_surround_msg), row 1 the cRF's contribution to the surround pool
+        (_cRF_msg). This is the form run_simulation's surround_msg_baseline takes under the
+        symmetric delay.'''
+        return np.stack([self._surround_msg(state), self._cRF_msg(state)])
+
+    def _derivatives(self, state, z_t, surround_msg_delayed, cRF_msg_delayed=None):
         K = self.frame.K
         N_SETS = self.N_SETS
         N_RF = self.N_RF
@@ -616,9 +654,18 @@ class V1Dynamics_Surround:
                             if N_SETS >= 2 else np.zeros(N_RF))
 
         # Eq. du: surround pathway - the representative surround set's rows of N over the whole
-        # population, no delay, regardless of surround_delay/n_lag.
-        pool_surround = (self.N_matrix[N_RF:2*N_RF, :] @ pool_drive
-                         if N_SETS >= 2 else np.zeros(N_RF))
+        # population. Without a delay, or with the one-way delay, every term is instantaneous
+        # (kept as one product so that delay 0 reproduces the pre-delay model bit for bit).
+        # Eq. du_delay (symmetric delay): the surround's own term is instantaneous and the cRF's
+        # contribution (_cRF_msg) arrives n_lag steps late, read from run_simulation's buffer.
+        if self.delays_cRF_msg:
+            if cRF_msg_delayed is None:
+                raise ValueError("symmetric surround delay: _derivatives needs cRF_msg_delayed")
+            pool_surround = (self.N_matrix[N_RF:2*N_RF, N_RF:] @ pool_drive[N_RF:]   # Eq. du_delay: surround, now
+                             + cRF_msg_delayed)                                        # Eq. du_delay: cRF, delayed
+        else:
+            pool_surround = (self.N_matrix[N_RF:2*N_RF, :] @ pool_drive
+                             if N_SETS >= 2 else np.zeros(N_RF))
 
         # cRF pathway: the surround's contribution arrives surround_delay seconds late. At
         # n_lag==0 (the default), reuse surround_msg_now directly instead of run_simulation's
@@ -627,7 +674,7 @@ class V1Dynamics_Surround:
         # whole outer step, this live value isn't), which would make surround_delay=0.0 NOT be an
         # exact reproduction of the pre-delay model. For n_lag>0 there is no live "delayed" value
         # to sample mid-substep, so the buffer is used as designed.
-        surround_term_for_cRF = surround_msg_now if self.n_lag == 0 else surround_msg_delayed
+        surround_term_for_cRF = surround_msg_now if self.n_lag == 0 else surround_msg_delayed   # Eq. du_delay
         pool_cRF = own_cRF_term + surround_term_for_cRF
 
         # ORGaNICs equations taken from Asit's Heirarchical Model (with gain feedback)
@@ -668,16 +715,22 @@ class V1Dynamics_Surround:
         return j_cRF, j_surround
 
     def run_simulation(self, stimulus_stream, initial_state=None, surround_msg_baseline=0.0):
-        '''surround_msg_baseline: value to use for the delayed surround->cRF pooling signal
-        (see _surround_msg) for as long as fewer than n_lag steps have elapsed - i.e. before
-        there has been time for a real delayed reading to exist. Defaults to 0.0, which is only
-        exercised when surround_delay>0 (irrelevant otherwise, since n_lag==0 never reads this
-        buffer - see _derivatives). 0.0 means "surround contributes nothing yet"; callers that
-        care about physical realism should instead pass the surround's baseline (non-adapting)
-        steady-state contribution - e.g. dyn._surround_msg(dyn.last_state) after a calibration
-        run driven by a flat/non-adapting stimulus - so the pre-arrival window is continuous
-        with the actual pre-adaptor operating regime instead of an artificial "surround absent"
-        transient.'''
+        '''surround_msg_baseline: value to use for the delayed cross pooling signals (see
+        _delay_msgs) for as long as fewer than n_lag steps have elapsed - i.e. before there has
+        been time for a real delayed reading to exist. Only read when surround_delay>0 (n_lag==0
+        never reads the buffers - see _derivatives). Accepted forms:
+          scalar      both messages held at this value (default 0.0: "nothing arrives yet");
+          (2, N_RF)   row 0 the surround -> cRF message, row 1 the cRF -> surround message, e.g.
+                      dyn._delay_msgs(dyn.last_state) after a calibration run driven by a
+                      flat/non-adapting stimulus (response_tools.settled_surround_msg), so the
+                      pre-arrival window is continuous with the pre-adaptor operating regime;
+          (N_RF,)     surround -> cRF message only - accepted only with the one-way delay
+                      (symmetric_delay=False), since the cRF -> surround message would be undefined;
+          'continue'  the messages of the last n_lag steps of the previous run_simulation call
+                      (self.delay_tail, (2, N_RF, n_lag)), so a run split into chunks
+                      (initial_state=self.last_state) has the same delay line as one long run.
+        With the symmetric delay, the cRF -> surround messages are kept as self.cRF_msg_hist
+        (N_RF, n_steps); the returned surround_msg_hist is the surround -> cRF one, as before.'''
         N, n_steps = stimulus_stream.shape
         N_TOT = self.N_RF * self.N_SETS
         K = self.frame.K
@@ -712,6 +765,30 @@ class V1Dynamics_Surround:
         # step t's RK4 update - read back n_lag steps later, held at surround_msg_baseline (scalar
         # or (N_RF,)) before that.
         surround_msg_hist = np.zeros((N_RF, n_steps))
+        # Eq. du_delay: cRF -> surround buffer, same convention, used only with the symmetric delay.
+        delay_cRF = self.delays_cRF_msg
+        surround_msg_base, cRF_msg_base = surround_msg_baseline, None
+        tail = None   # (2, N_RF, n_lag): messages of the n_lag steps before this call, if continuing
+        if isinstance(surround_msg_baseline, str):
+            assert surround_msg_baseline == 'continue', surround_msg_baseline
+            surround_msg_base = 0.0   # never read: n_lag == 0, or the tail below is used
+            if n_lag > 0:
+                tail = getattr(self, 'delay_tail', None)
+                assert tail is not None and tail.shape == (2, N_RF, n_lag), (
+                    "surround_msg_baseline='continue' needs a previous run_simulation call with the same delay")
+        else:
+            base = np.asarray(surround_msg_baseline, dtype=float)
+            if base.ndim == 2:
+                assert base.shape == (2, N_RF), f"surround_msg_baseline must be (2, {N_RF}) (got {base.shape})"
+                surround_msg_base, cRF_msg_base = base[0], base[1]
+            elif base.ndim == 0:
+                cRF_msg_base = base
+            elif delay_cRF:
+                raise ValueError("symmetric surround delay: surround_msg_baseline must be a scalar or "
+                                 "(2, N_RF), both messages (see _delay_msgs / settled_surround_msg)")
+        if delay_cRF:
+            cRF_msg_hist = np.zeros((N_RF, n_steps))
+        cRF_msg_delayed = None
 
         # Optional (self.record_j): the input current j the gain pathway read at the end of every
         # step (j_of_state), kept as self.j_cRF_hist / self.j_surround_hist (K, n_steps).
@@ -727,7 +804,14 @@ class V1Dynamics_Surround:
         for t in tqdm(range(n_steps)):
             z_t = stimulus_stream[:, t]
             lag_idx = t - n_lag
-            surround_msg_delayed = surround_msg_hist[:, lag_idx] if lag_idx >= 0 else surround_msg_baseline
+            if tail is not None and lag_idx < 0:   # continuing: message from the previous call
+                surround_msg_delayed = tail[0, :, t]
+                if delay_cRF:
+                    cRF_msg_delayed = tail[1, :, t]
+            else:
+                surround_msg_delayed = surround_msg_hist[:, lag_idx] if lag_idx >= 0 else surround_msg_base
+                if delay_cRF:
+                    cRF_msg_delayed = cRF_msg_hist[:, lag_idx] if lag_idx >= 0 else cRF_msg_base
 
             # Eq. noise: new spike-count noise at the start of every bin, held for the whole bin
             if self.noise_kind in ('rate', 'sqrt_rate') and t % self.noise_bin_steps == 0:
@@ -738,10 +822,10 @@ class V1Dynamics_Surround:
                 self._sample_noise(state)
 
             # RK4 Simulation
-            k1 = self._derivatives(state, z_t, surround_msg_delayed)
-            k2 = self._derivatives(state + 0.5 * self.dt * k1, z_t, surround_msg_delayed)
-            k3 = self._derivatives(state + 0.5 * self.dt * k2, z_t, surround_msg_delayed)
-            k4 = self._derivatives(state + self.dt * k3, z_t, surround_msg_delayed)
+            k1 = self._derivatives(state, z_t, surround_msg_delayed, cRF_msg_delayed)
+            k2 = self._derivatives(state + 0.5 * self.dt * k1, z_t, surround_msg_delayed, cRF_msg_delayed)
+            k3 = self._derivatives(state + 0.5 * self.dt * k2, z_t, surround_msg_delayed, cRF_msg_delayed)
+            k4 = self._derivatives(state + self.dt * k3, z_t, surround_msg_delayed, cRF_msg_delayed)
 
             state += (self.dt / 6.0) * (k1 + 2*k2 + 2*k3 + k4)
 
@@ -762,6 +846,8 @@ class V1Dynamics_Surround:
             mu_surround_hist[:, t] = state[self._off_mu_surround:self._off_mu_surround+K]
 
             surround_msg_hist[:, t] = self._surround_msg(state)
+            if delay_cRF:
+                cRF_msg_hist[:, t] = self._cRF_msg(state)
             if record_j:   # with the noise held during this step, before it advances
                 j_cRF_hist[:, t], j_surround_hist[:, t] = self.j_of_state(state)
 
@@ -773,6 +859,23 @@ class V1Dynamics_Surround:
         print(f"Simulation complete in {time.time() - t0:.2f}s.")
         if record_j:
             self.j_cRF_hist, self.j_surround_hist = j_cRF_hist, j_surround_hist
+        self.cRF_msg_hist = cRF_msg_hist if delay_cRF else None
+        # Delay line for surround_msg_baseline='continue': the messages of the last n_lag steps
+        # (a call shorter than n_lag keeps the older part of the previous line or baseline).
+        if n_lag > 0:
+            msgs = np.stack([surround_msg_hist, cRF_msg_hist if delay_cRF else np.zeros_like(surround_msg_hist)])
+            if tail is not None:
+                before = tail
+            else:
+                before = np.empty((2, N_RF, n_lag))
+                before[0] = np.broadcast_to(np.asarray(surround_msg_base, float).reshape(-1, 1), (N_RF, n_lag)) \
+                    if np.ndim(surround_msg_base) else float(surround_msg_base)
+                before[1] = 0.0 if cRF_msg_base is None else (
+                    np.broadcast_to(np.asarray(cRF_msg_base, float).reshape(-1, 1), (N_RF, n_lag))
+                    if np.ndim(cRF_msg_base) else float(cRF_msg_base))
+            self.delay_tail = np.concatenate([before, msgs], axis=2)[:, :, -n_lag:].copy()
+        else:
+            self.delay_tail = None
         self.last_state = state.copy()
         return (y_hist, u_cRF_hist, u_surround_hist, a_cRF_hist, a_surround_hist,
                 g_cRF_hist, g_surround_hist, v_cRF_hist, v_surround_hist,

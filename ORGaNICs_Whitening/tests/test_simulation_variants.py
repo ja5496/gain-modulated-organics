@@ -85,12 +85,13 @@ def spy_on(model):
 
 
 # ----------------------------------------------------------------------------- reference RHS
-def reference_rhs(W, N, W_yy, p, opt, theta, n, NS, st, z, q_delayed=None, eta=None):
+def reference_rhs(W, N, W_yy, p, opt, theta, n, NS, st, z, q_delayed=None, eta=None, symmetric=True):
     '''
     The equations of the task statement for ONE simulation, written with explicit blocks and
     1-D arrays, independently of simulation_variants.derivatives.
       st: dict y (NT), u (NT), a (NT), g (2, K), v (2, K), f (2, K), mu (2, n) [neuron space]
-      q_delayed: None (no delay) or (NT,) pool contributions that the cRF receives from the surround
+      q_delayed: None (no delay) or (NT,) delayed pool contributions: the cRF reads the surround's
+                 from it and, if symmetric (Eq. du_delay), every surround set reads the cRF's from it
       eta: None, or (NT,) white_response noise added to sqrt(y+)
     Returns dict of derivatives; 'dmu_j' is the derivative of the running mean in interneuron
     space, tau_mu dmu_j/dt = -mu_j + j with mu_j = W.T mu.
@@ -152,7 +153,9 @@ def reference_rhs(W, N, W_yy, p, opt, theta, n, NS, st, z, q_delayed=None, eta=N
         for i in range(NT):
             pool = 0.0
             for m in range(NT):
-                delayed = q_delayed is not None and i < n and m >= n      # surround -> cRF
+                delayed = q_delayed is not None and (
+                    (i < n and m >= n)                                     # surround -> cRF
+                    or (symmetric and i >= n and m < n))                   # cRF -> surround (Eq. du_delay)
                 pool += N[i, m] * (q_delayed[m] if delayed else q[m])
             du[i] = (-u[i] + (p.sigma / 2.0) ** 2 + pool) / p.tau_u
             da[i] = (-a[i] + uplus[i] + a[i] * uplus[i]) / p.tau_a
@@ -174,11 +177,12 @@ def split_state(model, row):
 
 
 # ============================================================================== 1. equations
-@pytest.mark.parametrize('delay', [0.0, 1.0])
-def test_rhs_matches_equations_for_every_option_combination(delay):
+@pytest.mark.parametrize('delay, symmetric', [(0.0, True), (1.0, True), (1.0, False)])
+def test_rhs_matches_equations_for_every_option_combination(delay, symmetric):
     '''derivatives() against the independent reference for all 64 option combinations, random
-    states of both signs, a non-symmetric N, a non-symmetric W_yy, non-uniform theta_t, with and
-    without the surround delay. Tolerance 1e-12: pure floating-point reordering.'''
+    states of both signs, a non-symmetric N, a non-symmetric W_yy, non-uniform theta_t, without the
+    delay, with the symmetric cRF <-> surround delay (Eq. du_delay) and with the one-way
+    surround -> cRF delay. Tolerance 1e-12: pure floating-point reordering.'''
     rng = np.random.default_rng(100)
     Nmat = rng.uniform(0.0, 2.0, (N_TOT, N_TOT))
     W_yy = 0.8 * np.eye(N_RF) + 0.1 * rng.standard_normal((N_RF, N_RF))
@@ -188,7 +192,8 @@ def test_rhs_matches_equations_for_every_option_combination(delay):
     B = 3
     worst = 0.0
     for opt in ALL_OPTIONS:
-        m = small_model(opt, theta=theta, params=p, N_matrix=Nmat, W_yy=W_yy, surround_delay=delay)
+        m = small_model(opt, theta=theta, params=p, N_matrix=Nmat, W_yy=W_yy, surround_delay=delay,
+                        symmetric_delay=symmetric)
         state = random_state(rng, B, m)
         z = rng.standard_normal((B, N_TOT))
         qd = rng.uniform(0.0, 0.3, (B, N_TOT)) if delay > 0 else None
@@ -196,7 +201,7 @@ def test_rhs_matches_equations_for_every_option_combination(delay):
         s = m.sl
         for b in range(B):
             ref = reference_rhs(W_SMALL, Nmat, W_yy, p, opt, theta, N_RF, N_SETS, split_state(m, state[b]),
-                                z[b], None if qd is None else qd[b])
+                                z[b], None if qd is None else qd[b], symmetric=symmetric)
             got = split_state(m, d[b])
             for name in ('dy', 'du', 'da', 'dg', 'dv'):
                 err = np.abs(got[name[1:]] - ref[name]).max()
@@ -208,7 +213,8 @@ def test_rhs_matches_equations_for_every_option_combination(delay):
             # tau_mu dmu_j/dt = -mu_j + j (linearity), also with rectify_j=True.
             dmu_j = np.stack([W_SMALL.T @ got['mu'][0], W_SMALL.T @ got['mu'][1]])
             assert np.abs(dmu_j - ref['dmu_j']).max() < 1e-12, f'dmu mismatch for {opt}'
-    print(f'\n[rhs] worst |module - reference| over all option combinations (delay {delay}): {worst:.1e}')
+    print(f'\n[rhs] worst |module - reference| over all option combinations (delay {delay}, '
+          f'symmetric {symmetric}): {worst:.1e}')
 
 
 def test_rhs_frozen_adaptation_zeroes_gain_and_mean_derivatives():
@@ -331,7 +337,7 @@ def run_old_and_new(W, theta, n, NS, z_pres, steps, delay, W_yy=None, params=Non
             dyn.tau_g = np.inf                                 # as response_tools.settled_surround_msg
             dyn.run_simulation(np.repeat(blank[:, None], nb, axis=1))
             dyn.tau_g = tau_g
-            msg = dyn._surround_msg(dyn.last_state)
+            msg = dyn._delay_msgs(dyn.last_state)   # both cross messages (Eq. du_delay)
             q0 = model.q_of(model.settle(blank, 0.0, 0.0, settle_ms=baseline_ms)['state'])
         dyn.set_surround_delay(delay)
         out = dyn.run_simulation(np.repeat(z_pres.T, steps, axis=1), surround_msg_baseline=msg)

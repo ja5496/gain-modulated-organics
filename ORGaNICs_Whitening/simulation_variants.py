@@ -42,10 +42,11 @@ The EquationOptions field defaults are the PREVIOUS form (kept so existing optio
 combinations keep their meaning); use CODEBASE for the equations of V1Dynamics_Surround.
 
 Other options: arbitrary normalization weights N (N_TOT, N_TOT), noise (NoiseOptions), and the
-surround -> cRF conduction delay of V1Dynamics_Surround.
+cRF <-> surround conduction delay of V1Dynamics_Surround (symmetric by default, Eq. du_delay;
+symmetric_delay=False gives the earlier surround -> cRF-only delay).
 
 Known numerical limits (see tests/test_simulation_variants.py):
-  - The delayed surround signal is sampled once per step, as in V1Dynamics_Surround, so with a
+  - The delayed cross signals are sampled once per step, as in V1Dynamics_Surround, so with a
     delay the scheme is first order in dt and the effective delay is (n_lag - 1/2) dt.
   - With white_input noise the Euler-Maruyama kick is split, half before and half after the RK4
     step. The variance of the *recorded* y still depends weakly on dt (a few per cent at
@@ -137,7 +138,7 @@ def theta_t_from_target(W, target_covariance):
 class AdaptiveORGaNICs:
     def __init__(self, W, theta_t, N_RF=13, N_SETS=6, options=CODEBASE, params=ModelParams(),
                  N_matrix=None, W_yy=None, dt=0.1, surround_delay=0.0, noise=NoiseOptions(),
-                 gains_nonneg=True):
+                 gains_nonneg=True, symmetric_delay=True):
         self.W = np.asarray(W, dtype=float)              # (N_RF, K) frame, unit-norm columns
         self.N_RF, self.N_SETS = N_RF, N_SETS
         self.N_TOT = N_RF * N_SETS
@@ -154,7 +155,7 @@ class AdaptiveORGaNICs:
         self.N_matrix = np.ones((self.N_TOT, self.N_TOT)) if N_matrix is None else np.asarray(N_matrix, float)
         # Recurrent weights within one RF (identity in tunings.V1Tunings)
         self.W_yy = None if (W_yy is None or np.array_equal(W_yy, np.eye(N_RF))) else np.asarray(W_yy, float)
-        self.set_surround_delay(surround_delay)
+        self.set_surround_delay(surround_delay, symmetric=symmetric_delay)
 
         NT, K = self.N_TOT, self.K
         self.sl = {}
@@ -166,9 +167,17 @@ class AdaptiveORGaNICs:
         self.state_size = off
 
     # ------------------------------------------------------------------ helpers
-    def set_surround_delay(self, surround_delay):
-        '''Delay (ms) on the surround's contribution to the cRF's normalization pool. Same
-        convention as V1Dynamics_Surround: sampled once per step from the state n_lag steps ago.'''
+    def set_surround_delay(self, surround_delay, symmetric=None):
+        '''Delay (ms) on the cross terms of the normalization pool. Same convention as
+        V1Dynamics_Surround: sampled once per step from the state n_lag steps ago. symmetric
+        (default True, kept in self.symmetric_delay; None keeps the current setting): the cRF reads
+        the surround's contribution and every surround set reads the cRF's contribution late
+        (Eq. du_delay); False: only surround -> cRF (the earlier one-way model). Contributions
+        within the cRF and among the surround sets are always instantaneous.'''
+        if symmetric is not None:
+            self.symmetric_delay = bool(symmetric)
+        elif not hasattr(self, 'symmetric_delay'):
+            self.symmetric_delay = True
         self.surround_delay = surround_delay
         self.n_lag = int(round(surround_delay / self.dt))
         N = self.N_matrix
@@ -176,6 +185,8 @@ class AdaptiveORGaNICs:
             n = self.N_RF
             N_del = np.zeros_like(N)
             N_del[..., :n, n:] = N[..., :n, n:]      # surround -> cRF entries arrive late
+            if self.symmetric_delay:
+                N_del[..., n:, :n] = N[..., n:, :n]  # Eq. du_delay: cRF -> surround entries arrive late
             self._N_now, self._N_del = N - N_del, N_del
         else:
             self._N_now, self._N_del = N, None
@@ -306,7 +317,7 @@ class AdaptiveORGaNICs:
             g_end   (B, n_rec, 2K)      gains at the end of every record_g_every_pres-th presentation
             state   (B, state_size)     final state
             traces  dict of full time courses y, u, a, v (B, n_steps, .) if record_traces
-        q_baseline (B or 1, N_TOT): pool contributions used for the delayed surround signal until
+        q_baseline (B or 1, N_TOT): pool contributions used for the delayed cross signals until
         n_lag steps have elapsed (default 0).
         '''
         z_pres = np.asarray(z_pres, dtype=float)
@@ -335,7 +346,7 @@ class AdaptiveORGaNICs:
             traces = dict(y=np.zeros((B, n_steps, NT)), u=np.zeros((B, n_steps, NT)),
                           a=np.zeros((B, n_steps, NT)), v=np.zeros((B, n_steps, 2 * K)))
 
-        # delayed surround -> cRF pool contributions
+        # delayed cross (cRF <-> surround) pool contributions
         if n_lag > 0:
             ring = np.zeros((n_lag + 1, B, NT))
             q_base = np.zeros((B, NT)) if q_baseline is None else np.broadcast_to(q_baseline, (B, NT))
