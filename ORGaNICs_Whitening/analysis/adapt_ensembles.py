@@ -523,7 +523,7 @@ def plot_tuning_figure(tc_stats, adaptor_deg, n_angles):
             else:
                 axes_tc[row, j].locator_params(axis='y', nbins=3)
     axes_tc[0, 1].set_ylabel("Norm. response", fontsize=18)
-    axes_tc[1, 1].set_ylabel("$\\Delta$ Tuning\npreference", fontsize=18)
+    axes_tc[1, 1].set_ylabel("$\\Delta$ tuning\npreference", fontsize=18)
 
     for ax in list(axes_tc[:, 0]) + list(axes_tc[0, 1:]):
         ax.set_xlabel("Stimulus (°)", fontsize=18)
