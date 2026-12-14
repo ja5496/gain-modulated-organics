@@ -824,7 +824,7 @@ whatever the stimulus.
 | Fig. 2: flank shift, cRF adaptor, 0.4 / 4 / 40 s | repulsion growing with duration | +3.41 / +4.85 / +3.34° (repulsion) |
 | Fig. 2: flank shift, full-field adaptor, 0.4 / 4 / 40 s | suppression, then attraction | −1.16 / −2.70 / −1.50° (attraction) |
 | Fig. 3: adaptor-preferring neuron at adaptor, small / large (n = 10) | 0.914 ± 0.013 / 0.887 ± 0.014 | 0.944 ± 0.010 / 0.910 ± 0.020 |
-| Fig. 3: largest repulsion, small adaptor | ~2° | 1.84 ± 0.07° (pref −28°), 1.78 ± 0.15° (+28°) |
+| Fig. 3: largest repulsion, small adaptor | up to 2.5° (manuscript text) | 1.84 ± 0.07° (pref −28°), 1.78 ± 0.15° (+28°) |
 | Fig. 3: active gains, small / large | 173 / 225 (uniform) | 182 / 364 (all) |
 | Fig. 4b: power law, all points | B = −0.145, $R^2$ = 0.853 | B = −0.137, $R^2$ = 0.803 |
 | Fig. 4b: $\lvert\log_{10}$ ratio$\rvert \le 1$ | B = −0.166, $R^2$ = 0.766 | B = −0.148, $R^2$ = 0.493 |
