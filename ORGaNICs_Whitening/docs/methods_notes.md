@@ -907,3 +907,25 @@ calibrations (`noise_theta_offset`) and the baseline settle run without the dela
   run, $\tau_g\,\Delta g/T$, so the run is not converged rather than wrong. Gains are larger with the delay
   (mean 0.014 vs 0.011).
 
+
+### Results: Figs. 1 and 2 with the symmetric 40 ms delay (default Poisson noise)
+
+Commit 3d46ead, noise seed 0, one run each (no uncertainty across seeds). Outputs:
+`results/delay_sym/fig{1,2}/` (figures, `.npz` + `.json`). Baselines rerun with the pre-change code
+(7f0dadb): Fig. 1 without a delay, as before; Fig. 2 with the one-way 40 ms delay. The Fig. 1 baseline
+reproduces the manuscript's flank shifts (+4.15° / −3.97°).
+
+| Fig. 1 quantity | Symmetric 40 ms | Before (no delay) |
+|---|---|---|
+| Flank shift, surround adaptor / cRF adaptor | +4.17° / −4.12° | +4.15° / −3.97° |
+| cRF rate at $c = 1$ relative to unadapted: cRF / surround / both adapted | 0.182 / 1.775 / 0.962 | 0.179 / 1.801 / 0.992 |
+| Active cRF gains (> $10^{-3}$): cRF / surround / both adapted | 114 / 60 / 42 of 182 | 118 / 62 / 39 |
+
+| Fig. 2 flank shift at 0.4 / 4 / 40 s | Symmetric 40 ms | Before (one-way 40 ms) |
+|---|---|---|
+| cRF-only adaptor | +3.44 / +5.13 / +4.24° | +3.36 / +4.94 / +4.51° |
+| Full-field adaptor | −1.42 / −3.55 / −4.02° | −1.08 / −3.11 / −3.84° |
+
+The symmetric delay changes these quantities by at most 0.45° and 0.03 in relative rate; every
+qualitative result is unchanged (repulsion after small adaptors, attraction after full-field ones,
+surround facilitation). In both versions the cRF-only shift is non-monotonic in duration (largest at 4 s).
