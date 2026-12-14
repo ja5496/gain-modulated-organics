@@ -34,7 +34,8 @@ from simulation import Frame, V1Dynamics_Surround
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from response_tools import (offline_gain_operator, get_response_offline, get_response_online,
-                            curve_peak_deg, to_steps, configure_noise, DEFAULT_NOISE)
+                            curve_peak_deg, to_steps, configure_noise, selected_noise, finish_figures,
+                            save_run)
 
 # ---- Durations (ms, the units of the model's time constants) ----
 DT                   = 0.1         # simulation time step (in ms)
@@ -60,9 +61,9 @@ ADAPTOR_THETA        = np.pi / 2   # radians: midway between neurons 6 (83.08 de
 online = False
 
 # Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current j with
-# theta_t raised by 0.625 x the noise offset). None is the noise-free model. Probes stay
-# noise-free fixed points either way.
-NOISE = DEFAULT_NOISE
+# theta_t raised by 0.625 x the noise offset; ORGANICS_NOISE=pal for Pal et al.'s noise, none for the
+# noise-free model). Probes stay noise-free fixed points either way.
+NOISE = selected_noise()
 
 N_CONTRASTS    = 20
 CRF_CONTRASTS  = np.logspace(-2, 0, N_CONTRASTS)
@@ -349,4 +350,16 @@ if __name__ == "__main__":
     ax_rate.set_ylim(bottom=0)
     fig_vm.tight_layout()
 
-    plt.show()
+    save_run('adapt_single_stimulus', dict(
+        contrasts=CRF_CONTRASTS, probe_deg=probe_angles_deg, theta_t=dyn.theta_t,
+        **{f'crf|{c}': curves_by_condition[c] for c in CONDITIONS},
+        **{f'flank|{c}': flank_curves[c] for c in FLANK_CONDITIONS},
+        **{f'vm|{c}': vm_curves[c] for c in VM_CONDITIONS},
+        **{f'g_cRF|{c}': frozen_gains[c][0] for c in CONDITIONS},
+        **{f'g_surround|{c}': frozen_gains[c][1] for c in CONDITIONS},
+        **{f'g_cRF_hist_sub|{c}': SIM_HISTORY[c][:, ::100] for c in SIM_HISTORY}),
+        dict(script='analysis/adapt_single_stimulus.py', noise=NOISE, dt=DT,
+             adaptation_ms=ADAPTATION_DURATION, adaptor_contrast=ADAPTOR_CONTRAST, probe_contrast=PROBE_CONTRAST,
+             target=os.path.basename(TARGET_COV_PATH), flank_shift_deg=peak_shift_deg,
+             g_cRF_hist_sub='every 100th step'))
+    finish_figures('adapt_single_stimulus')

@@ -105,6 +105,32 @@ $$
 
 Eqs. dy, du and da (recurrent drive, normalization pool, leak) read the noise-free $\boldsymbol{y}$. The target is raised to include the noise: $\boldsymbol{\theta_t} = \operatorname{diag}(\boldsymbol{W}_{yv}^\top \boldsymbol{\Sigma}_{target} \boldsymbol{W}_{yv}) + \lambda\,\boldsymbol{\delta}$, where $\delta_k$ is the variance of $\hat c_k$ caused by the noise under the reference ensemble (single-RF gratings at contrast 0.8, uniform over orientation, $\boldsymbol{g} = 0$).
 
+**Eqs. noise_syn and noise_rate** (alternative noise model, code addition, not in the manuscript; transcription note 9). The intrinsic circuit noise of Pal et al. (eLife 2026, Appendix 1 "Noise model", Eqs. 72–73; parameters from their Appendix 1–table 3 and the `configs/config.yaml` of their code). It replaces Eq. noise (it is not added to it) and is selected with `V1Dynamics_Surround.set_pal_noise` (`response_tools.PAL_NOISE`, or `ORGANICS_NOISE=pal` in the figure scripts).
+
+*Synaptic noise (Eq. noise_syn).* Every membrane potential $X \in \{\boldsymbol{y}, \boldsymbol{u}, \boldsymbol{a}, \boldsymbol{v}\}$ receives its own exponentially low-pass-filtered white noise, added to the bracket of its equation:
+
+$$
+\tau_X\frac{d\boldsymbol{X}}{dt} = (\text{right-hand side of Eq. dX}) + \boldsymbol{f}_X, \qquad
+d\boldsymbol{f}_X = -\frac{\boldsymbol{f}_X}{\tau_f}\,dt + \frac{\sigma_f}{\sqrt{\tau_f}}\,d\boldsymbol{W},
+$$
+
+so $\operatorname{Var}[f] = \sigma_f^2/2$ and $\langle f(t) f(t+s)\rangle = (\sigma_f^2/2)\,e^{-|s|/\tau_f}$. $\boldsymbol{g}$ and $\boldsymbol{\mu}$ are not membrane potentials and receive no noise.
+
+*Firing-rate noise (Eq. noise_rate).* Every rate that is read downstream, $\boldsymbol{x}^+ = \lfloor\boldsymbol{x}\rfloor^\alpha$ for $\boldsymbol{x} = \boldsymbol{y}, \boldsymbol{u}, \boldsymbol{a}$ (in Eqs. dy, du, da and in $\boldsymbol{c}$), is replaced by $\widehat{\boldsymbol{x}^+} = \lfloor \boldsymbol{x}^+ + \boldsymbol{r}_x \rfloor$, with
+
+$$
+d\boldsymbol{r}_x = -\frac{\boldsymbol{r}_x}{\tau_r}\,dt + \sigma_r\sqrt{\frac{\boldsymbol{x}^+}{\tau_r}}\,d\boldsymbol{W}
+\quad\Rightarrow\quad \operatorname{Var}[r_x] = \tfrac{1}{2}\sigma_r^2\,x^+ ,
+$$
+
+the rate-proportional ("Gaussian-rectified") variance of Pal et al. in the limit $\Delta\tau \gg \tau_\text{eff}$ that their parameters put it in. So $\boldsymbol{c} = \boldsymbol{W}_{yv}^\top\sqrt{\widehat{\boldsymbol{y}^+}}$. Pal et al. integrate the rates themselves as low-pass variables ($\tau_r\,d\boldsymbol{x}^+/dt = -\boldsymbol{x}^+ + \lfloor\boldsymbol{x}\rfloor^\alpha + \text{noise}$); here the deterministic rates stay instantaneous, as in the rest of the model, and only the noise is filtered.
+
+| $\sigma_f$ | $\tau_f$ | $\sigma_r$ | $\tau_r$ |
+|---|---|---|---|
+| 0.01 | 1 ms | 0.001 | 1 ms |
+
+The target is raised as for Eq. noise, $\boldsymbol{\theta_t} = \operatorname{diag}(\boldsymbol{W}_{yv}^\top \boldsymbol{\Sigma}_{target} \boldsymbol{W}_{yv}) + \lambda\,\boldsymbol{\delta}$ with $\lambda = 0.625$, where $\boldsymbol{\delta}$ is now the variance of $\boldsymbol{c}$ caused by this noise under the reference ensemble.
+
 ### Interpretation
 
 - **Normalization ($\boldsymbol{u}$, $\boldsymbol{a}$), from ORGaNICs [heeger_oscillatory_2019, heeger_recurrent_2020].** Eqs. du and da provide recurrent feedback that keeps the network almost always in a normalized state.
@@ -233,3 +259,4 @@ These are differences from the manuscript text, or things it leaves unstated.
 6. **Small edits.** Spelling in the prose was corrected ("inhereted", "superscipt"), and `\bm` was converted to `\boldsymbol` so the math renders in Markdown. No equations were changed apart from notes 1, 7 and 8.
 7. **Eq. dy gating changed from the manuscript (code change, November 2026).** The manuscript gates the gain feedback with $\frac{\boldsymbol{a}^+}{1+\boldsymbol{a}^+}$; Eq. dy here (and `simulation.V1Dynamics_Surround`) gates it with $\boldsymbol{u}^+$. The derivation (Eqs. dy_0, y_steady2-5) was rewritten accordingly; the fixed point (Eq. final_y_steady) is unchanged. Eqs. dv, dg and dmu are as in the manuscript; the code previously differed from them (it low-pass filtered $\boldsymbol{W}_{yv}^\top\boldsymbol{y}$ without $\boldsymbol{g}$, put $\boldsymbol{g}$ on the feedback, drove $\boldsymbol{g}$ with the filtered $\boldsymbol{v}$ and tracked $\boldsymbol{\mu}$ in neuron space) and now implements them as written.
 8. **Eq. noise is a code addition (November 2026), not in the manuscript.** Without noise, a constant adaptor drives $(\boldsymbol{c}-\boldsymbol{\mu})^2 \to 0$ once $\boldsymbol{\mu}$ catches up, so every gain eventually decays to 0. Poisson noise in the adaptation current keeps a rate-dependent variance along each frame direction, so the gains settle at nonzero values. Implemented as `V1Dynamics_Surround.set_noise(kind='sqrt_rate', loc='c')`, configured in the analysis scripts by `response_tools.configure_noise` with `DEFAULT_NOISE` ($F = \rho^2 s_\mathrm{ref}$, $\rho = 0.5$, $\Delta = 1$ ms, $\lambda = 0.625$). `set_noise` also supports noise on the transmitted output (`loc='output'`) or as a membrane current in Eq. dy (`loc='membrane'`); those variants were tested and are not used (`docs/methods_notes.md`).
+9. **Eqs. noise_syn and noise_rate are a code addition (December 2026), not in the manuscript.** They transcribe the intrinsic noise model of Pal et al. (eLife 2026, Appendix 1, Eqs. 72–73) onto this circuit, as an alternative to Eq. noise. Choices made in the mapping, not stated by Pal et al. for this circuit: (i) $\boldsymbol{v}$ counts as a membrane potential (it is an interneuron), $\boldsymbol{g}$ and $\boldsymbol{\mu}$ do not; (ii) each of the $N_\text{RF}N_\text{sets}$ principal neurons gets independent noise, but $\boldsymbol{u}$, $\boldsymbol{a}$, $\boldsymbol{v}$ keep one representative surround copy, so their noise is shared across the surround sets; (iii) the rates are not low-pass filtered (only their noise is), so the deterministic model is unchanged; (iv) Pal et al.'s scale of $\sigma_r$ uses the steady-state rate (linearization); the simulation uses the instantaneous rate. $\boldsymbol{f}$ and $\boldsymbol{r}$ are held constant within each RK4 step and advanced between steps with the exact OU update. Pal et al. work in seconds, but $\operatorname{Var}[f] = \sigma_f^2/2$ and $\operatorname{Var}[r] = \sigma_r^2 x^+/2$ do not depend on the time unit.

@@ -21,7 +21,7 @@ from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from simulation import Frame, V1Dynamics_Surround
 from response_tools import (get_response_offline, offline_gain_operator, settled_surround_msg, to_steps,
-                            configure_noise, DEFAULT_NOISE,
+                            configure_noise, selected_noise, finish_figures, save_run,
                             curve_peak_deg)
 
 # ---- Durations (ms, the units of the model's time constants) ----
@@ -45,8 +45,9 @@ TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covar
 TUNING_WIDTH = 0.75
 
 # Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current j with
-# theta_t raised by 0.625 x the noise offset). None is the noise-free model.
-NOISE = DEFAULT_NOISE
+# theta_t raised by 0.625 x the noise offset; ORGANICS_NOISE=pal for Pal et al.'s noise, none for the
+# noise-free model).
+NOISE = selected_noise()
 
 ADAPTOR_THETA = np.pi / 2       # radians: midway between neurons 6 (83.08 deg) and 7 (96.92 deg)
 ADAPTOR_CONTRAST = 1.0
@@ -169,4 +170,17 @@ if __name__ == "__main__":
 
     fig.supxlabel('Stimulus (°)', fontsize=20)
     plt.tight_layout()
-    plt.show()
+
+    shifts = {f'{cond}|{label}': float(((curve_peak_deg(tuning_curves[(cond, label)], probe_deg) - baseline_peak_deg + 90) % 180) - 90)
+              for cond in CONDITIONS for label in CHECKPOINTS}
+    print('  flank peak shifts (deg, + = toward larger angles; adaptor at 90 deg, flank prefers 110.8 deg): '
+          + ', '.join(f'{k}: {v:+.2f}' for k, v in shifts.items()))
+    save_run('Kohn_distinct_plots', dict(
+        probe_deg=probe_deg, baseline=baseline_curve, theta_t=dyn.theta_t,
+        **{f'curve|{c}|{l}': tuning_curves[(c, l)] for c in CONDITIONS for l in CHECKPOINTS},
+        **{f'g_cRF|{c}|{l}': gains[c][l][0] for c in CONDITIONS for l in CHECKPOINTS},
+        **{f'g_surround|{c}|{l}': gains[c][l][1] for c in CONDITIONS for l in CHECKPOINTS}),
+        dict(script='analysis/Kohn_distinct_plots.py', noise=NOISE, dt=DT, checkpoints_ms=CHECKPOINTS,
+             surround_delay_ms=SURROUND_DELAY, adaptor_contrast=ADAPTOR_CONTRAST, probe_contrast=PROBE_CONTRAST,
+             target=os.path.basename(TARGET_COV_PATH), flank_shift_deg=shifts))
+    finish_figures('Kohn_distinct_plots')

@@ -11,6 +11,8 @@ Two ways to compute a frozen-gain probe response:
 - get_response_online: integrates y/u/a/v to steady state with RK4 (slow, exact).
 '''
 
+import os
+
 import numpy as np
 from scipy.linalg import block_diag
 
@@ -211,12 +213,20 @@ def noise_theta_offset(dyn, stim_gen, contrast=0.8, region='adapt CRF only', n_a
     try:
         for theta in np.linspace(0, np.pi, n_angles, endpoint=False):
             z = stim_gen.oriented_drive(theta, contrast, region)
-            n0 = len(dyn.noise_eta_hist)
-            y_hist = dyn.run_simulation(np.broadcast_to(z[:, None], (z.size, n_settle + n_measure)))[0]
-            j = noisy_j_history(dyn, y_hist, dyn.noise_eta_hist[n0:], rf_set=0)
+            stream = np.broadcast_to(z[:, None], (z.size, n_settle + n_measure))
+            if dyn.noise_kind == 'pal':   # Pal et al. noise: j as the right-hand side read it, recorded per step
+                dyn.record_j = True
+                dyn.run_simulation(stream)
+                j = dyn.j_cRF_hist
+                del dyn.j_cRF_hist, dyn.j_surround_hist
+            else:
+                n0 = len(dyn.noise_eta_hist)
+                y_hist = dyn.run_simulation(stream)[0]
+                j = noisy_j_history(dyn, y_hist, dyn.noise_eta_hist[n0:], rf_set=0)
             var_j.append(j[:, n_settle:].var(axis=1))
     finally:
         dyn.tau_g = tau_g
+        dyn.record_j = False
     return np.mean(var_j, axis=0)
 
 
@@ -226,6 +236,67 @@ def noise_theta_offset(dyn, stim_gen, contrast=0.8, region='adapt CRF only', n_a
 # the noise variance of j under the reference ensemble. Scripts use it via configure_noise; set a
 # script's NOISE to None for the noise-free model.
 DEFAULT_NOISE = dict(kind='sqrt_rate', loc='j', rho=0.5, bin_ms=1.0, seed=0, theta_offset_scale=0.625)
+# Intrinsic noise of Pal et al. (eLife 2026, Appendix 1 "Noise model", Eqs. 72-73; their Appendix 1-table 3
+# and configs/config.yaml): synaptic OU noise f (tau_f = 1 ms, sigma_f = 0.01, Var f = sigma_f^2 / 2) added to
+# every membrane potential (y, u, a, v), and rate-proportional OU noise on every firing rate (tau_r = 1 ms,
+# sigma_r = 0.001, Var r = sigma_r^2 rate / 2). V1Dynamics_Surround.set_pal_noise; docs/equations.md.
+# theta_t is raised by the same 0.625 x noise offset as DEFAULT_NOISE, with the offset measured for this noise.
+PAL_NOISE = dict(kind='pal', sigma_f=0.01, tau_f=1.0, sigma_r=0.001, tau_r=1.0, seed=0, theta_offset_scale=0.625)
+NOISE_MODELS = {'poisson': DEFAULT_NOISE, 'pal': PAL_NOISE, 'none': None}
+
+
+def selected_noise():
+    '''Noise model chosen with the environment variable ORGANICS_NOISE (poisson | pal | none; default
+    poisson = DEFAULT_NOISE), so the figure scripts can be rerun under another noise model unchanged.'''
+    name = os.environ.get('ORGANICS_NOISE', 'poisson')
+    assert name in NOISE_MODELS, f"ORGANICS_NOISE={name!r}: expected one of {sorted(NOISE_MODELS)}"
+    return NOISE_MODELS[name]
+
+
+def noise_tag():
+    ''''' for the default noise model, else '_' + ORGANICS_NOISE: suffix for results directories.'''
+    name = os.environ.get('ORGANICS_NOISE', 'poisson')
+    return '' if name == 'poisson' else f'_{name}'
+
+
+def finish_figures(name):
+    '''If ORGANICS_FIG_DIR is set, saves every open figure as <dir>/<name>_<n>.{pdf,png} (n: figure
+    number) and returns without showing; otherwise plt.show().'''
+    import matplotlib.pyplot as plt
+    out = os.environ.get('ORGANICS_FIG_DIR')
+    if not out:
+        plt.show()
+        return
+    os.makedirs(out, exist_ok=True)
+    for num in plt.get_fignums():
+        fig = plt.figure(num)
+        for ext in ('pdf', 'png'):
+            path = os.path.join(out, f"{name}_{num}.{ext}")
+            fig.savefig(path, dpi=200 if ext == 'png' else None, bbox_inches='tight')
+            print(f"  saved {path}")
+
+
+def save_run(name, arrays, params):
+    '''If ORGANICS_FIG_DIR is set, saves a run's raw outputs to <dir>/<name>.npz and its parameters, with
+    the git commit, date and noise seed, to <dir>/<name>.json (figures go in the same directory as
+    separate files, finish_figures). Does nothing otherwise.'''
+    import datetime, json, subprocess
+    out = os.environ.get('ORGANICS_FIG_DIR')
+    if not out:
+        return
+    os.makedirs(out, exist_ok=True)
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    git = lambda *a: subprocess.run(['git', *a], capture_output=True, text=True, cwd=repo).stdout.strip()
+    np.savez(os.path.join(out, f"{name}.npz"), **arrays)
+    meta = dict(params, git_commit=git('rev-parse', 'HEAD'),
+                git_dirty=bool(git('status', '--porcelain', '--untracked-files=no')),
+                date=datetime.datetime.now().isoformat(timespec='seconds'),
+                noise_model=os.environ.get('ORGANICS_NOISE', 'poisson'))
+    with open(os.path.join(out, f"{name}.json"), 'w') as f:
+        json.dump(meta, f, indent=2, default=lambda o: o.tolist() if hasattr(o, 'tolist') else str(o))
+    print(f"  saved {os.path.join(out, name)}.npz (+ .json)")
+
+
 NOISE_REF_THETA = np.pi / 2      # reference for rho: the cRF adaptor of adapt_single_stimulus.py
 NOISE_REF_CONTRAST = 1.0
 
@@ -252,6 +323,8 @@ def configure_noise(dyn, stim_gen, noise=DEFAULT_NOISE):
       included, 0 leaves theta_t unchanged.
     The run's noise generator is then (re)seeded with seed. Returns a dict of what was set.
     '''
+    if noise['kind'] == 'pal':
+        return configure_pal_noise(dyn, stim_gen, noise)
     unknown = set(noise) - {'kind', 'rho', 'loc', 'bin_ms', 'seed', 'theta_offset_scale'}
     assert not unknown, f"unknown noise keys {sorted(unknown)} (rescale_theta was replaced by theta_offset_scale)"
     kind, rho, loc = noise['kind'], noise['rho'], noise.get('loc', 'output')
@@ -268,6 +341,40 @@ def configure_noise(dyn, stim_gen, noise=DEFAULT_NOISE):
           f"mean {offset.mean():.4g} (min {offset.min():.4g}, max {offset.max():.4g}) x {scale:g}; "
           f"theta_t now mean {dyn.theta_t.mean():.4g}")
     return dict(kind=kind, loc=loc, rho=rho, s_ref=s_ref, fano=fano, theta_offset=offset, theta_offset_scale=scale)
+
+
+def configure_pal_noise(dyn, stim_gen, noise=PAL_NOISE):
+    '''
+    configure_noise for Pal et al.'s noise (noise['kind'] == 'pal'; keys as PAL_NOISE): call right after
+    calibrate_theta_t, before any surround delay is set. theta_t += theta_offset_scale * offset, with
+    offset the variance of the cRF j caused by this noise under the reference ensemble
+    (noise_theta_offset, drawn with seed + 1); the run's generator is then (re)seeded with seed.
+    Returns a dict of what was set (pass it to reseed_noise to reseed later runs).
+    '''
+    unknown = set(noise) - {'kind', 'sigma_f', 'tau_f', 'sigma_r', 'tau_r', 'seed', 'theta_offset_scale'}
+    assert not unknown, f"unknown Pal noise keys {sorted(unknown)}"
+    params = {k: noise[k] for k in ('sigma_f', 'tau_f', 'sigma_r', 'tau_r') if k in noise}
+    seed, scale = noise.get('seed', 0), noise.get('theta_offset_scale', 1.0)
+    offset = np.zeros(dyn.frame.K)
+    if scale != 0:
+        dyn.set_pal_noise(**params, seed=seed + 1)
+        offset = noise_theta_offset(dyn, stim_gen)
+        dyn.theta_t = dyn.theta_t + scale * offset
+    dyn.set_pal_noise(**params, seed=seed)
+    print(f"  noise: Pal et al. ({', '.join(f'{k} = {v:g}' for k, v in dyn.pal_params.items())}); theta_t offset "
+          f"mean {offset.mean():.4g} (min {offset.min():.4g}, max {offset.max():.4g}) x {scale:g}; "
+          f"theta_t now mean {dyn.theta_t.mean():.4g}")
+    return dict(kind='pal', loc='pal', **dyn.pal_params, theta_offset=offset, theta_offset_scale=scale)
+
+
+def reseed_noise(dyn, noise_cfg, seed):
+    '''Reseeds dyn's noise generator with seed, keeping the noise configure_noise set (noise_cfg: its
+    return value, plus 'bin_ms' for Poisson noise).'''
+    if noise_cfg['kind'] == 'pal':
+        dyn.set_pal_noise(**{k: noise_cfg[k] for k in ('sigma_f', 'tau_f', 'sigma_r', 'tau_r')}, seed=seed)
+    else:
+        dyn.set_noise(noise_cfg['kind'], fano=noise_cfg['fano'], bin_ms=noise_cfg['bin_ms'], seed=seed,
+                      loc=noise_cfg['loc'])
 
 
 def to_steps(duration, dt, name='duration'):

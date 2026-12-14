@@ -48,7 +48,7 @@ import frame as frame_builder   # builds (seeded) overcomplete frames; simulatio
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from response_tools import (get_response_offline, offline_gain_operator, settled_surround_msg, to_steps,
-                            configure_noise, DEFAULT_NOISE)
+                            configure_noise, selected_noise, noise_tag, reseed_noise, finish_figures)
 import Analytic_responses as AR
 
 # ---- Durations (ms, the units of the model's time constants) ----
@@ -73,12 +73,13 @@ FRAME_PATH = os.path.join(REPO_ROOT, "data/frames/N13_mercedes_K182_Frame.csv")
 TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covariance_low_c.csv")
 
 # Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current j with
-# theta_t raised by 0.625 x the noise offset). None is the noise-free model.
-NOISE = DEFAULT_NOISE
+# theta_t raised by 0.625 x the noise offset; ORGANICS_NOISE=pal for Pal et al.'s noise, none for the
+# noise-free model).
+NOISE = selected_noise()
 STIMULUS_SEED = 0               # seeds the random stimulus ensembles (np.random)
 SEEDS = range(10)               # tuning-curve figure: seed s sets the frame, the stimulus ensembles (np.random) and the noise
 SEED_FRAME_K = 182              # per-seed frames: greedy Mercedes (frame.Frame 'mercedes'), the type and size of FRAME_PATH
-RESULTS_DIR = os.path.join(REPO_ROOT, "results/adapt_ensembles")
+RESULTS_DIR = os.path.join(REPO_ROOT, "results/adapt_ensembles" + noise_tag())
 
 ENSEMBLE_CONTRAST    = 0.8       # contrast of the adaptation ensembles (baseline & adaptor)
 PROBE_CONTRAST       = 0.8
@@ -391,8 +392,7 @@ def multi_seed_tuning(tunings, stim_gen, seeds, probe_rad):
         for cond in conds:
             np.random.seed(seed)
             if noise_cfg is not None:
-                dyn.set_noise(noise_cfg['kind'], fano=noise_cfg['fano'], bin_ms=noise_cfg['bin_ms'],
-                              seed=seed, loc=noise_cfg['loc'])
+                reseed_noise(dyn, noise_cfg, seed)
             history = {}
             g_cRF, g_surround = run_adaptation_phase(dyn, stim_gen, cond, surround_msg_baseline,
                                                      history=history)[:2]
@@ -585,7 +585,7 @@ if __name__ == "__main__":
             tc_stats[size, readout] = tuning_summary(saved[f'{cond_u}|{readout}'], saved[f'{cond_b}|{readout}'],
                                                      angles, float(saved['adaptor_deg']), prefs)
         plot_tuning_figure(tc_stats, float(saved['adaptor_deg']), len(saved['stream_deg']))
-        plt.show()
+        finish_figures('adapt_ensembles_replot')
         sys.exit(0)
     # Code version this run uses, read at start (the tree can change while it runs)
     GIT_COMMIT = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True,
@@ -842,4 +842,4 @@ if __name__ == "__main__":
     panel_letters(fig_eq, (ax_cov_in, ax_shift, ax_eq1, ax_eq2), 'ghij')
     fig_eq.tight_layout()
 
-    plt.show()
+    finish_figures('adapt_ensembles')

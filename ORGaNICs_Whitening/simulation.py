@@ -311,6 +311,84 @@ class V1Dynamics_Surround:
         self._noise_eta = np.zeros(self.N_RF * self.N_SETS)
         self.noise_eta_hist = []   # one (N_TOT,) eta per bin, appended by run_simulation
 
+    def set_pal_noise(self, sigma_f=0.01, tau_f=1.0, sigma_r=0.001, tau_r=1.0, seed=None):
+        '''
+        Intrinsic circuit noise of Pal et al. (eLife 2026, Appendix 1 "Noise model", Eqs. 72-73;
+        parameters from their Appendix 1-table 3 and configs/config.yaml), mapped onto this model
+        (docs/equations.md, Eqs. noise_syn and noise_rate). Replaces any noise set by set_noise.
+
+        Synaptic noise (Eq. noise_syn): every membrane potential X in {y, u, a, v} receives its own
+        exponentially filtered white noise f_X, added to the bracket of its equation:
+            tau_X dX/dt = (right-hand side) + f_X,
+            tau_f df = -f dt + (sigma_f / sqrt(tau_f)) dW      ->  Var[f] = sigma_f^2 / 2.
+        g and mu are not membrane potentials and get none.
+
+        Firing-rate noise (Eq. noise_rate): every rate read downstream, y+ = floor(y)^2,
+        u+ = floor(u)^(1/2) and a+ = floor(a), becomes floor(rate + r), where r is an OU process
+        with variance proportional to the rate (Pal et al.'s GR_noise; their delta_tau >> tau_eff):
+            dr = -r / tau_r dt + sigma_r sqrt(rate / tau_r) dW   ->  Var[r] = sigma_r^2 rate / 2.
+        Pal et al. low-pass filter the rates themselves (tau_r); here the deterministic rates stay
+        instantaneous, as in the rest of this model, and only the noise component is filtered.
+
+        Integration: f and r are held constant within each RK4 step (like the stimulus) and
+        advanced between steps with the exact OU update (amplitude of r frozen at the rate of the
+        state the step ends in). Each of the N_TOT principal neurons gets independent noise; u, a, v
+        keep one representative surround copy, so their noise is shared by the surround sets.
+        The generator persists across run_simulation calls (a run split into chunks reproduces one
+        long run when surround_delay == 0); call again to reseed. Times in ms.
+        '''
+        assert sigma_f >= 0 and sigma_r >= 0 and tau_f > 0 and tau_r > 0
+        self.set_noise('none')   # reset the Poisson-noise state; the pal branches below take over
+        self.noise_kind = 'pal'
+        self.noise_loc = 'pal'
+        self.noise_seed = seed
+        self.pal_params = dict(sigma_f=float(sigma_f), tau_f=float(tau_f), sigma_r=float(sigma_r),
+                               tau_r=float(tau_r))
+        self._noise_rng = np.random.default_rng(seed)
+        K = self.frame.K
+        n_rates = self._off_g_cRF            # y (N_TOT), u_cRF, u_surround, a_cRF, a_surround (N_RF each)
+        # State-shaped synaptic-noise current (zero on g and mu) and the matching time constants,
+        # so the right-hand side gains f / tau in one vector operation.
+        self._pal_f_mask = np.zeros(self.state_size, dtype=bool)
+        self._pal_f_mask[:n_rates] = True
+        self._pal_f_mask[self._off_v_cRF:self._off_v_surround + K] = True
+        tau = np.ones(self.state_size)
+        N_TOT = self.N_RF * self.N_SETS
+        tau[:N_TOT] = self.tau_y
+        tau[self._off_u_cRF:self._off_a_cRF] = self.tau_u
+        tau[self._off_a_cRF:self._off_g_cRF] = self.tau_a
+        tau[self._off_v_cRF:self._off_v_surround + K] = self.tau_v
+        self._pal_tau = tau
+        self._pal_f_sd = sigma_f / np.sqrt(2.0)
+        self._pal_f = np.zeros(self.state_size)
+        self._pal_f[self._pal_f_mask] = self._pal_f_sd * self._noise_rng.standard_normal(
+            int(self._pal_f_mask.sum()))                      # start from the stationary distribution
+        self._pal_r = np.zeros(n_rates)                       # rates are 0 at rest
+        self._pal_decay_f = np.exp(-self.dt / tau_f)
+        self._pal_decay_r = np.exp(-self.dt / tau_r)
+
+    def _pal_rates(self, state):
+        '''Noise-free rates of the state's first _off_g_cRF entries: floor(y)^2, floor(u)^(1/2), floor(a).'''
+        N_TOT = self.N_RF * self.N_SETS
+        x = np.maximum(state[:self._off_g_cRF], 0.0)
+        rates = x.copy()
+        rates[:N_TOT] = x[:N_TOT] ** 2
+        rates[self._off_u_cRF:self._off_a_cRF] = np.sqrt(x[self._off_u_cRF:self._off_a_cRF])
+        return rates
+
+    def _advance_pal_noise(self, state):
+        '''Exact OU step of f and r over dt (Eqs. noise_syn, noise_rate); r's amplitude uses the
+        rates of state (the state the step ended in). Draw order: f, then r.'''
+        p = self.pal_params
+        ef, er = self._pal_decay_f, self._pal_decay_r
+        n_f = int(self._pal_f_mask.sum())
+        xi_f = self._noise_rng.standard_normal(n_f)
+        xi_r = self._noise_rng.standard_normal(self._pal_r.size)
+        self._pal_f[self._pal_f_mask] = (ef * self._pal_f[self._pal_f_mask]
+                                         + self._pal_f_sd * np.sqrt(1.0 - ef ** 2) * xi_f)
+        r_sd = p['sigma_r'] * np.sqrt(self._pal_rates(state) / 2.0)
+        self._pal_r = er * self._pal_r + r_sd * np.sqrt(1.0 - er ** 2) * xi_r
+
     def _noisy_signal(self, y):
         '''Signal s that the noise acts on (see set_noise), from membrane potentials y.'''
         r = np.maximum(y, 0.0)
@@ -413,6 +491,10 @@ class V1Dynamics_Surround:
             y_plus_surround = self.noisy_output(state[N_RF:N_RF*N_SETS], self._noise_eta[N_RF:])[0]
         u_plus_surround = self.half_wave_rectify(
             state[self._off_u_surround:self._off_u_surround+N_RF], 0.5)
+        if self.noise_kind == 'pal':   # Eq. noise_rate: the pool reads the noisy rates
+            y_plus_surround = np.maximum(y_plus_surround + self._pal_r[N_RF:N_RF*N_SETS], 0.0)
+            u_plus_surround = np.maximum(
+                u_plus_surround + self._pal_r[self._off_u_surround:self._off_u_surround+N_RF], 0.0)
         return self.N_matrix[:N_RF, N_RF:] @ (y_plus_surround * (np.tile(u_plus_surround, N_SETS - 1) ** 2))
 
     def _derivatives(self, state, z_t, surround_msg_delayed):
@@ -456,6 +538,15 @@ class V1Dynamics_Surround:
         # the transmitted output; only the leak -y uses the membrane potential itself.
         if self.noise_kind != 'none' and self.noise_loc == 'output':
             y_plus, sqrt_y_plus = self.noisy_output(y, self._noise_eta)
+        # Eq. noise_rate (Pal et al.): every downstream term reads floor(rate + r), r held for the step
+        if self.noise_kind == 'pal':
+            r = self._pal_r
+            y_plus = np.maximum(y_plus + r[:N_TOT], 0.0)
+            sqrt_y_plus = np.sqrt(y_plus)
+            u_plus_cRF = np.maximum(u_plus_cRF + r[self._off_u_cRF:self._off_u_cRF+N_RF], 0.0)
+            u_plus_surround = np.maximum(u_plus_surround + r[self._off_u_surround:self._off_u_surround+N_RF], 0.0)
+            a_plus_cRF = np.maximum(a_plus_cRF + r[self._off_a_cRF:self._off_a_cRF+N_RF], 0.0)
+            a_plus_surround = np.maximum(a_plus_surround + r[self._off_a_surround:self._off_a_surround+N_RF], 0.0)
 
         # Full N_TOT-length view needed for the population-wide recurrent/gain-feedback terms
         # below - built from the split blocks exactly like full_gain_feedback already
@@ -551,9 +642,29 @@ class V1Dynamics_Surround:
         da_cRF_dt = (-a_cRF + (1 + a_cRF) * u_plus_cRF) / self.tau_a
         da_surround_dt = (-a_surround + (1 + a_surround) * u_plus_surround) / self.tau_a
 
-        return np.concatenate([dy_dt, du_cRF_dt, du_surround_dt, da_cRF_dt, da_surround_dt,
+        deriv = np.concatenate([dy_dt, du_cRF_dt, du_surround_dt, da_cRF_dt, da_surround_dt,
                                 dg_cRF_dt, dg_surround_dt, dv_cRF_dt, dv_surround_dt,
                                 dmu_cRF_dt, dmu_surround_dt])
+        if self.noise_kind == 'pal':
+            # Eq. noise_syn: tau_X dX/dt = ... + f_X for X in {y, u, a, v} (f is 0 on g and mu)
+            deriv = deriv + self._pal_f / self._pal_tau
+        return deriv
+
+    def j_of_state(self, state):
+        '''(j_cRF, j_surround), the adaptation interneurons' input current W_yv^T sqrt(y+) as the
+        right-hand side reads it at state with the currently held noise (Poisson eta or Pal et al.
+        rate noise r).'''
+        N_RF, N_TOT = self.N_RF, self.N_RF * self.N_SETS
+        y = state[:N_TOT]
+        sqrt_y_plus = np.maximum(y, 0.0)
+        if self.noise_kind in ('rate', 'sqrt_rate') and self.noise_loc in ('output', 'j'):
+            sqrt_y_plus = self.noisy_output(y, self._noise_eta)[1]
+        elif self.noise_kind == 'pal':
+            sqrt_y_plus = np.sqrt(np.maximum(sqrt_y_plus ** 2 + self._pal_r[:N_TOT], 0.0))
+        j_cRF = self.frame.W.T @ sqrt_y_plus[:N_RF]
+        j_surround = (self.frame.W.T @ sqrt_y_plus[N_RF:2*N_RF] if self.N_SETS >= 2
+                      else np.zeros(self.frame.K))
+        return j_cRF, j_surround
 
     def run_simulation(self, stimulus_stream, initial_state=None, surround_msg_baseline=0.0):
         '''surround_msg_baseline: value to use for the delayed surround->cRF pooling signal
@@ -601,6 +712,13 @@ class V1Dynamics_Surround:
         # or (N_RF,)) before that.
         surround_msg_hist = np.zeros((N_RF, n_steps))
 
+        # Optional (self.record_j): the input current j the gain pathway read at the end of every
+        # step (j_of_state), kept as self.j_cRF_hist / self.j_surround_hist (K, n_steps).
+        record_j = getattr(self, 'record_j', False)
+        if record_j:
+            j_cRF_hist = np.zeros((K, n_steps))
+            j_surround_hist = np.zeros((K, n_steps))
+
         mode_str = "Adaptive"
         print(f"Running {mode_str} Simulation ({n_steps} steps)...")
         t0 = time.time()
@@ -611,7 +729,7 @@ class V1Dynamics_Surround:
             surround_msg_delayed = surround_msg_hist[:, lag_idx] if lag_idx >= 0 else surround_msg_baseline
 
             # Eq. noise: new spike-count noise at the start of every bin, held for the whole bin
-            if self.noise_kind != 'none' and t % self.noise_bin_steps == 0:
+            if self.noise_kind in ('rate', 'sqrt_rate') and t % self.noise_bin_steps == 0:
                 if not np.all(np.isfinite(state)):
                     raise FloatingPointError(
                         f"state non-finite by step {t} under {self.noise_kind!r} noise "
@@ -643,8 +761,17 @@ class V1Dynamics_Surround:
             mu_surround_hist[:, t] = state[self._off_mu_surround:self._off_mu_surround+K]
 
             surround_msg_hist[:, t] = self._surround_msg(state)
+            if record_j:   # with the noise held during this step, before it advances
+                j_cRF_hist[:, t], j_surround_hist[:, t] = self.j_of_state(state)
+
+            if self.noise_kind == 'pal':   # Eqs. noise_syn, noise_rate: advance f and r to the next step
+                if not np.all(np.isfinite(state)):
+                    raise FloatingPointError(f"state non-finite by step {t} under Pal et al. noise")
+                self._advance_pal_noise(state)
 
         print(f"Simulation complete in {time.time() - t0:.2f}s.")
+        if record_j:
+            self.j_cRF_hist, self.j_surround_hist = j_cRF_hist, j_surround_hist
         self.last_state = state.copy()
         return (y_hist, u_cRF_hist, u_surround_hist, a_cRF_hist, a_surround_hist,
                 g_cRF_hist, g_surround_hist, v_cRF_hist, v_surround_hist,

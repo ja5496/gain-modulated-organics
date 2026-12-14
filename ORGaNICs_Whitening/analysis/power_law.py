@@ -59,7 +59,7 @@ from scipy.special import i0
 from tunings import V1Tunings
 from stimuli import StimulusGenerator
 from simulation import Frame, V1Dynamics_Surround
-from response_tools import get_response_offline, to_steps, configure_noise, DEFAULT_NOISE
+from response_tools import get_response_offline, to_steps, configure_noise, selected_noise, noise_tag
 
 # ---- Durations (ms, the units of the model's time constants) ----
 DT = 0.1                       # simulation time step
@@ -80,8 +80,9 @@ FRAME_PATH = os.path.join(REPO_ROOT, "data/frames/N13_mercedes_K182_Frame.csv")
 TARGET_COV_PATH = os.path.join(REPO_ROOT, "data/target_covs/uniform_target_covariance_mid_c.csv")
 
 # Noise (response_tools.configure_noise; default: Poisson noise in the adaptation current j with
-# theta_t raised by 0.625 x the noise offset). None is the noise-free model.
-NOISE = DEFAULT_NOISE
+# theta_t raised by 0.625 x the noise offset; ORGANICS_NOISE=pal for Pal et al.'s noise, none for the
+# noise-free model).
+NOISE = selected_noise()
 STIMULUS_SEED = 0               # seeds the random stimulus ensembles (np.random)
 ADAPT_LOC = 'adapt CRF only'   # no spatial cRF/surround distinction in these experiments
 ADAPT_CONTRAST = 1.0
@@ -104,7 +105,7 @@ SCATTER_CONTRASTS = (0.05, 0.2, 0.8)          # low / medium / high (row 2, scat
 SMOKE_DURATION = 300.0         # ms, adaptation length of --smoke runs
 VARIANT_CONTRASTS = (0.8, 0.05)              # Figure 2 variants: adaptation = test contrast
 VARIANT_TESTS = ('large', 'same')            # test covers all N_SETS RFs / the same RFs as the adaptor
-RESULTS_DIR = os.path.join(REPO_ROOT, 'results', 'power_law')
+RESULTS_DIR = os.path.join(REPO_ROOT, 'results', 'power_law' + noise_tag())
 
 PROBE_RES = 13                 # probe orientations; keep a multiple of N_RF so probes land on neuron preferences
 RATE_FLOOR = 1e-3              # responses below this (log10 = -3) are treated as zero (excluded from the log moments)
@@ -506,7 +507,8 @@ def breakdown_section(smoke=False):
         covariance=dict(adaptation_ms=duration, stimulus_ms=STIMULUS_DURATION, dt_ms=DT, adapt_loc=ADAPT_LOC,
                         adapt_contrast=ADAPT_CONTRAST, probe_contrast=PROBE_CONTRAST, probe='large (cRF + surround)',
                         frame=os.path.relpath(FRAME_PATH, REPO_ROOT), target=os.path.relpath(TARGET_COV_PATH, REPO_ROOT),
-                        noise=NOISE, noise_fano=None if noise_info is None else noise_info['fano'],
+                        noise=NOISE, noise_fano=None if noise_info is None else noise_info.get('fano'),
+                        theta_t_noise_offset_mean=None if noise_info is None else float(np.mean(noise_info['theta_offset'])),
                         theta_t_mean=float(np.mean(dyn.theta_t)), tau_g_ms=dyn.tau_g, measure='||floor(y)^2||, cRF block',
                         cRF_gains_positive={e: int(np.sum(g_cov[e] > 1e-3)) for e in envs},
                         fits=fits_cov, fits_pairs_of_ABC_only=fits_cov_abc),
